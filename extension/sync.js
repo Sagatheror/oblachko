@@ -6,7 +6,7 @@ function cloud(task) {
   return result;
 }
 const local=chrome.storage.local;
-const emptyCache={templates:[],sharedEntries:[],teamRevision:null};
+const emptyCache={templates:[],sharedEntries:[],sharedAliases:[],teamRevision:null};
 async function resetTeam(migrating=false) {
   await ordered(async()=>{
     const changes={...emptyCache,account:null,teamStatus:null};
@@ -41,7 +41,7 @@ async function exchange(refresh=true) {
       all[k]?.team?.write && all[k].team.uid===session.uid);
     const ops=sites.flatMap(k=>all[k].outbox||[]);
     const sent=new Set(ops.map(op=>op.id));
-    const snapshot=await TeamConnection.exchange(session,ops,all.teamRevision,all.sharedEntries,refresh);
+    const snapshot=await TeamConnection.exchange(session,ops,all.teamRevision,all.sharedEntries,refresh,all.sharedAliases);
     await ordered(async()=>{
       const changes={...snapshot,teamStatus:{at:Date.now()}};
       if(sent.size) {
@@ -69,6 +69,10 @@ function setMode(data,group,write,uid) {
     throw Error('Сначала отправь или сбрось очередь.');
   }
   data.team={group,write:!!write,uid};
+  if(group==='original') {
+    data.source='';
+    data.sources=[];
+  }
 }
 async function installTemplates(m,uid) {
   const {templates}=await local.get('templates');
@@ -83,10 +87,20 @@ async function installTemplates(m,uid) {
     setMode(data,t.group,m.write,uid);
     data.config={...t.config,version:Date.now()};
     data.source=t.source;
+    data.sources=MarkupMemory.sources(t);
     await ensureSite(match);
     changes[key]=data;
   }
   await local.set(changes);
+  // Content script registrations only affect future navigations. Attach to
+  // open cards too; page.js guards against registering its listeners twice.
+  for(const origin of m.origins) {
+    const tabs=await chrome.tabs.query({url:TeamMemory.match(origin)});
+    for(const tab of tabs) {
+      if(!tab.url || new URL(tab.url).origin!==origin) continue;
+      await chrome.scripting.executeScript({target:{tabId:tab.id},files:scriptsJS}).catch(()=>{});
+    }
+  }
 }
 async function settings(m) {
   const C=TeamConnection;
@@ -103,6 +117,13 @@ async function settings(m) {
   const {account,teamStatus}=await local.get(['account','teamStatus']);
   if(!account || !teamStatus?.at) throw Error('Войди и обнови общую память.');
   if(m.op==='install') return ordered(()=>installTemplates(m,account.uid));
+  if(m.op==='forgetAlias') {
+    const {sharedAliases}=await local.get('sharedAliases');
+    if(!sharedAliases?.some(p=>p.id===m.id)) throw Error('Пара не найдена. Обнови память.');
+    await C.request(await C.session(),'team',{['aliases/'+m.id]:null,revision:crypto.randomUUID()});
+    await exchange();
+    return;
+  }
   if(m.op==='members' || m.op==='member') {
     const s=await C.session();
     if(m.op==='member') {
@@ -122,12 +143,12 @@ async function settings(m) {
     if(!group || group!==m.group) throw Error('Проверь роль сайта и повтори.');
     const previous=Object.values(remote.templates||{}).map(t=>TeamMemory.template(JSON.parse(t)))
       .find(t=>t.origin===m.origin);
-    const template={origin:m.origin,config:data.config,source:data.source,group,seed:previous?.seed};
+    const template={origin:m.origin,config:data.config,sources:MarkupMemory.sources(data),group,seed:previous?.seed};
     if(m.op==='history') {
       if(previous?.seed) throw Error('Начальная история сайта уже загружена. Обнови память.');
       if(previous && previous.group!==group) throw Error('Сначала обнови роль в шаблоне команды.');
       if(data.outbox?.length) throw Error('Сначала отправь очередь кнопкой «Обновить».');
-      const seed=TeamMemory.snapshot(data,Object.values(remote.entries||{}),s.uid,group);
+      const seed=TeamMemory.snapshot(data,Object.values(remote.entries||{}),s.uid,group,m.origin);
       if(!seed.rows.length && !seed.cards.length) throw Error('Нет новых данных для переноса.');
       await C.publish(s,{...(previous||template),seed});
     } else {

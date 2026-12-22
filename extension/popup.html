@@ -29,7 +29,9 @@
   small{display:block;color:#567084;font-size:12px}
   #rows{max-height:140px;overflow:auto}
   #rows div{border-top:1px solid #eee;padding:6px 0}
-  select{width:100%;margin:6px 0;border:1px solid #abc8c4;border-radius:8px;padding:8px;color:#152f43;background:white}
+  #sources{max-height:160px;overflow:auto;margin:6px 0}
+  #sources label{display:flex;align-items:center;gap:7px;cursor:pointer;padding:6px 0}
+  #sources input{flex:none;accent-color:#12675f;width:16px;height:16px}
 </style>
 <header><img src="cloud48.png" alt="">Облачко<button id="check">Проверить обновления</button></header>
 <small id="version"></small>
@@ -43,9 +45,11 @@
   <p id="info">Открой карточку товара на сайте.</p>
   <button id="setup" hidden>Выбрать поля и кнопку</button>
   <div id="pair" hidden>
-    <label for="source">Сверять по коду 1С с оригиналами:</label>
-    <select id="source"><option value="">Не сверять с другим доменом</option></select>
-    <small>Выбери источник на сайте копий. Сохранение копии не изменит оригинал.</small>
+    <strong>Оригиналы для сверки по коду 1С</strong>
+    <div id="sources"></div>
+    <small>На сайте копий отметь один или несколько источников. Если код есть на обоих, достаточно совпадения с одним из них.</small>
+    <button id="applySources">Сохранить источники</button>
+    <small>Для передачи списка коллегам обнови шаблон сайта копий.</small>
   </div>
   <button id="stop" hidden>Отключить на этом сайте</button>
   </details>

@@ -132,14 +132,44 @@ async function handle(m, sender) {
     MarkupMemory.record(data, m.name, m.value, m.code);
     data.last.tab = sender.tab.id;
     if(data.team?.write && data.team.uid) {
-      const event=TeamMemory.entry(data.team.group,data.last);
+      const {templates}=await store.get('templates');
+      const published=data.team.group==='original' && templates?.some(t=>t.origin===origin);
+      const event=TeamMemory.entry(data.team.group,data.last,published?origin:undefined);
       (data.outbox??=[]).push(event);
       data.last.sharedID=event.id;
     }
+  } else if(m.op==='acceptSupplier' && !popup && data.config) {
+    const shared=!!(data.team?.write && data.team.uid);
+    if(m.version!==data.config.version || m.shared!==shared) throw Error('Настройки изменились. Проверь пару ещё раз.');
+    const pair=TeamMemory.alias({id:crypto.randomUUID(),original:m.original,copy:m.copy,uid:shared?data.team.uid:null});
+    if(!pair) throw Error('Проверь названия поставщиков.');
+    const aliases=shared?TeamMemory.view(await store.get(null)).aliases:data.aliases||[];
+    if(aliases.some(p=>MarkupMemory.samePair(p,pair.original,pair.copy))) return;
+    if(shared) (data.outbox??=[]).push({id:pair.id,alias:pair});
+    else (data.aliases??=[]).push(pair);
+  } else if(m.op==='forgetSupplier' && data.config) {
+    const localPair=data.aliases?.find(p=>p.id===m.id);
+    if(localPair) data.aliases=data.aliases.filter(p=>p.id!==m.id);
+    else {
+      const pair=TeamMemory.view(await store.get(null)).aliases.find(p=>p.id===m.id);
+      if(!pair || !data.team?.write || pair.uid!==data.team.uid) throw Error('Отменить может автор с записью или владелец.');
+      (data.outbox??=[]).push({id:crypto.randomUUID(),forgetAlias:m.id});
+    }
   } else if (m.op === 'source' && popup && data.config) {
-    if (m.source && (m.source === origin || !(await store.get('site:'+m.source))['site:'+m.source]?.config))
-      throw Error('Сначала подключи сайт с оригиналами.');
-    data.source = m.source;
+    const sites=m.sources??(m.source?[m.source]:[]);
+    if(!Array.isArray(sites)) throw Error('Проверь список сайтов.');
+    const all=await store.get(null);
+    for(const s of sites) {
+      if(!TeamMemory.validOrigin(s) || s===origin || !(all['site:'+s]?.config ||
+        all.templates?.some(t=>t.origin===s && t.group==='original') || MarkupMemory.sources(data).includes(s)))
+        throw Error('Сначала подключи сайт с оригиналами.');
+    }
+    if(sites.length && data.team?.group==='original') {
+      if(data.outbox?.length) throw Error('Сначала отправь очередь этого сайта.');
+      data.team.group='copy';
+    }
+    data.sources=[...new Set(sites)];
+    data.source=data.sources[0]||'';
   } else if (m.op === 'undo' && popup) {
     const sharedID=data.last?.sharedID;
     MarkupMemory.undo(data, m.at);
@@ -155,6 +185,7 @@ async function handle(m, sender) {
     if(data.outbox?.length) throw Error('Сначала отправь или сбрось очередь общей памяти.');
     delete data.config;
     delete data.source;
+    delete data.sources;
     delete data.team;
     await store.set({[id]:data});
     const match = new URL(origin).protocol + '//' + new URL(origin).hostname + '/*';

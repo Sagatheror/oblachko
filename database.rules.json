@@ -19,12 +19,23 @@
           ".validate": "newData.isString() && newData.val().length <= 1048576"
         }
       },
+      "aliases": {
+        "$id": {
+          ".write": "auth != null && (auth.uid === 'OWNER_UID' || (root.child('members').child(auth.uid).exists() && (!data.exists() || data.child('uid').val() === auth.uid)))",
+          ".validate": "$id.matches(/^[a-f0-9-]{36}$/) && newData.hasChildren(['uid','original','copy']) && newData.child('uid').val() === auth.uid && newData.child('original').val() !== newData.child('copy').val()",
+          "uid": {".validate": "newData.val() === auth.uid"},
+          "original": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 150"},
+          "copy": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 150"},
+          "$other": {".validate": false}
+        }
+      },
       "entries": {
         "$id": {
           ".write": "((auth != null && auth.uid === 'OWNER_UID') || (auth != null && root.child('members').child(auth.uid).exists())) && (!data.exists() || data.child('uid').val() === auth.uid)",
           ".validate": "newData.hasChildren(['uid','group','name','code','value','at']) && $id.matches(/^[a-f0-9-]{36}$/)",
           "uid": {".validate": "newData.val() === auth.uid"},
           "group": {".validate": "newData.val() === 'original' || newData.val() === 'copy'"},
+          "origin": {".validate": "newData.isString() && newData.val().length <= 300 && (newData.val().beginsWith('https://') || newData.val().beginsWith('http://'))"},
           "name": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 150"},
           "code": {".validate": "newData.isString() && newData.val().length <= 100"},
           "value": {".validate": "newData.isNumber() && newData.val() > -1000000 && newData.val() < 1000000"},

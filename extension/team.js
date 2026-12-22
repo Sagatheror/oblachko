@@ -51,7 +51,8 @@ function card(origin,data,template,all) {
   el('.badge').textContent=paused?(queued?'В очереди':'Ошибка связи'):write?'Запись включена':group?'Только чтение':'Только локально';
   el('.badge').classList.add(paused?'pending':mode);
   const detail=[];
-  if(data.source) detail.push(`Источник: ${host(data.source)}`);
+  const sources=MarkupMemory.sources(data);
+  if(sources.length) detail.push(`Оригиналы: ${sources.map(host).join(', ')}`);
   if(owner) detail.push(template?'Шаблон доступен команде':'Нет шаблона для команды');
   if(template?.seed) detail.push('Начальная история загружена');
   el('.detail').textContent=detail.join(' · ');
@@ -87,7 +88,7 @@ function card(origin,data,template,all) {
     const enable=nextMode==='write';
     const next=nextMode==='local'?'':nextGroup;
     if(enable && (!write || next!==group) &&
-      !confirm(`Включить запись для ${origin} → ${role(next)}?\n\nПри сохранении команда увидит поставщика, наценку, код 1С, роль сайта, время и твой код, даже если сайт отклонит изменения. Прежняя история отправляется отдельно.`)) return;
+      !confirm(`Включить запись для ${origin} → ${role(next)}?\n\nПри сохранении команда увидит поставщика, наценку, код 1С, роль сайта, время и твой код, даже если сайт отклонит изменения. Для оригинала с шаблоном передаётся и адрес сайта. Подтверждённые пары названий станут общими. Прежняя история отправляется отдельно.`)) return;
     setOpen(false);
     await send('teamSettings',{origin,group:next,write:enable});
     await render();
@@ -108,7 +109,7 @@ function card(origin,data,template,all) {
     const history=op==='history';
     const message=[`${origin} → ${role(group)}`];
     if(history) message.push(`Однократно добавить накопленную историю в Firebase? На устройстве: ${count} записей, ${codes} кодов 1С. Команда увидит поставщиков, наценки и коды. Уже известные коды пропускаются.`);
-    if(!history || !template) message.push('Будет сохранён шаблон для сотрудников: адрес, путь формы, поля, кнопка и источник.');
+    if(!history || !template) message.push('Будет сохранён шаблон для сотрудников: адрес, путь формы, поля, кнопка и выбранные источники.');
     if(!write) message.push('Автоматическая отправка новых записей останется выключенной.');
     if(!confirm(message.join('\n\n'))) return;
     await send(op,{origin,group});
@@ -141,6 +142,30 @@ function people(members) {
     $('people').append(row);
   }
 }
+function pairs(all) {
+  const list=all.sharedAliases||[];
+  $('aliases').hidden=!list.length;
+  $('pairCount').textContent=list.length;
+  $('pairs').replaceChildren();
+  for(const pair of list) {
+    const row=document.createElement('div'),label=document.createElement('p');
+    row.className='line detail';
+    label.textContent=`${pair.original} ↔ ${pair.copy}`;
+    row.append(label);
+    if(owner || pair.uid===all.account?.uid) {
+      const remove=document.createElement('button');
+      remove.textContent='Отменить';
+      remove.className='link danger';
+      action(remove,async()=>{
+        if(!confirm(`Снова различать названия «${pair.original}» и «${pair.copy}» для всей команды?`)) return;
+        await send('forgetAlias',{id:pair.id});
+        await render();
+      });
+      row.append(remove);
+    }
+    $('pairs').append(row);
+  }
+}
 function summary(all) {
   const {teamStatus,sharedEntries,templates}=all;
   const index=TeamMemory.index(sharedEntries||[],templates);
@@ -159,6 +184,7 @@ function draw(all) {
   $('waiting').hidden=!!teamStatus?.at;
   $('workspace').hidden=!teamStatus?.at;
   summary(all);
+  pairs(all);
   if(!account || !teamStatus?.at) {
     $('sites').replaceChildren();
     $('list').replaceChildren();
@@ -246,7 +272,7 @@ action('install',()=>install([...$('list').querySelectorAll('input:checked')].ma
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area!=='local') return;
   if(changes.account || (changes.teamStatus && !!changes.teamStatus.oldValue?.at!==!!changes.teamStatus.newValue?.at)) init();
-  else if(changes.templates || Object.keys(changes).some(k=>k.startsWith('site:'))) render();
+  else if(changes.templates || changes.sharedAliases || Object.keys(changes).some(k=>k.startsWith('site:'))) render();
   else if(changes.teamStatus || changes.sharedEntries) chrome.storage.local.get(['teamStatus','sharedEntries','templates']).then(summary);
 });
 init().catch(e=>notice(e.message,true));

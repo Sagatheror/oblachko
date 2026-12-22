@@ -7,11 +7,44 @@
   const route = () => location.pathname.replace(/\/\d+(?=\/|$)/g, '/:id').replace(/\/$/, '');
   const fields = 'input,select,textarea,[contenteditable=true],[role=combobox],.select2-selection__rendered,.select2-chosen,.chosen-single,.filter-option-inner-inner';
   const buttons = 'button,input[type=submit],input[type=button],input[type=image],a,[role=button],[onclick]';
-  const single = selector => {
+  const single = (selector,root=document) => {
     if (!CSS.supports(`selector(${selector})`)) return null;
-    const found = document.querySelectorAll(selector);
+    const found = root.querySelectorAll(selector);
     return found.length === 1 ? found[0] : null;
   };
+  // Select2 appends a random suffix to IDs when a select has a name but no ID.
+  // Resolve templates made by older releases as well as newly selected fields.
+  function underlying(el) {
+    const select=el?.closest('.select2-container,.select2')?.previousElementSibling;
+    return select?.matches('select') && safe(select)?select:null;
+  }
+  function supplierField(selector,root=document) {
+    let el=single(selector,root);
+    if(!el) {
+      const old=/^span\[id="select2-([\w-]+)-[a-z0-9]{2,6}-container"\]$/i.exec(selector);
+      if(old) {
+        const base=CSS.escape(old[1]);
+        el=single(`select[name="${base}"],select[name="${base}[]"],select[id="${base}"]`,root) ||
+          single(`span[id^="select2-${base}-"][id$="-container"]`,root);
+      }
+    }
+    return underlying(el)||el;
+  }
+  function supplierText(el) {
+    if(el.matches('select')) {
+      const labels=[...el.selectedOptions].filter(o=>!o.disabled && o.value).map(o=>M.supplier(o.label));
+      return labels.length>1 ? labels.join(', ') : M.supplier(read(el));
+    }
+    if(el.matches('.select2-selection__rendered,.select2-chosen')) {
+      const labels=[...el.querySelectorAll('.select2-selection__choice')];
+      return (labels.length?labels:[el]).map(item=>{
+        const text=item.cloneNode(true);
+        text.querySelectorAll('.select2-selection__choice__remove,.select2-selection__clear,.select2-selection__placeholder').forEach(n=>n.remove());
+        return M.supplier(text.textContent);
+      }).filter(Boolean).join(', ');
+    }
+    return M.supplier(read(el));
+  }
   function safe(el) {
     if (!el || !el.matches(fields)) return false;
     if (el.matches('input') && !['text','number','search'].includes(el.type)) return false;
@@ -134,7 +167,7 @@
   card.id='details';
   cloud.setAttribute('aria-controls',card.id);
   card.setAttribute('aria-live','polite');
-  let data, source, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release, team;
+  let data, originals=[], choice, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release, team;
 
   const limit=(v,min,max)=>Math.max(min,Math.min(v,max));
   function move(left,top) {
@@ -247,16 +280,69 @@
     requestAnimationFrame(clamp);
   }
   function focusField(field) {
-    const el = single(data.config[field]);
-    if (safe(el)) {el.scrollIntoView({block:'center'});el.focus();el.select?.();}
+    const el = field==='supplier'?supplierField(data.config.supplier):single(data.config[field]);
+    if(!safe(el)) return;
+    const widget=el.matches('select') && el.nextElementSibling?.matches('.select2-container,.select2')
+      ? el.nextElementSibling.querySelector('.select2-selection,[role=combobox]') : null;
+    const target=widget||el;
+    target.scrollIntoView({block:'center'});
+    target.focus();
+    target.select?.();
+  }
+  function canAccept({name,diff}) {
+    return !error && diff?.supplier && !diff.needsChoice && name && name.length<=150 && M.key(diff.original.name);
+  }
+  async function supplierDecision(state,forget=false) {
+    const {name,diff,code}=state;
+    const now=current();
+    if(!now?.diff || now.name!==name || now.code!==code || now.diff.original.name!==diff.original.name ||
+      (forget ? now.diff.alias?.id!==diff.alias.id : !canAccept(now))) {
+      update(true);
+      return;
+    }
+    const shared=!!(data.team?.write && data.team.uid);
+    try {
+      if(demo) {
+        data.aliases=forget?[]:[{original:diff.original.name,copy:name,id:'demo'}];
+      } else {
+        const command=forget?{op:'forgetSupplier',id:diff.alias.id}:
+          {op:'acceptSupplier',version:data.config.version,original:diff.original.name,copy:name,shared};
+        const result=await chrome.runtime.sendMessage(command);
+        if(!result?.ok) throw Error(result?.error||'Не удалось сохранить пару.');
+      }
+      choice=null;
+      opened=false;
+      dismissed=null;
+      error='';
+    } catch(e) {error=e.message;}
+    update(true);
   }
   function values(parent, state) {
     const {name,value,stat,diff,code} = state;
+    const origin=diff?.origin ? new URL(diff.origin).host+(diff.shared?' · Firebase':'') : 'Firebase · без адреса сайта';
+    if(diff?.alias) {
+      node('div',parent,`Подтверждена пара: ${diff.original.name} ↔ ${name} (${diff.alias.uid?'команда':'локально'}).`,'note');
+      if(parent===card && (!diff.alias.uid || (data.team?.write && diff.alias.uid===team?.uid))) {
+        button(parent,'Отменить соответствие',e=>{if(e.isTrusted) supplierDecision(state,true);});
+      }
+    }
     if (diff?.supplier || diff?.markup) {
       node('b',parent,'Код 1С · '+code,'name');
-      node('div',parent,state.sharedCard ? 'Оригинал: общая память' : 'Оригинал: '+new URL(data.source).host,'note');
+      if(diff.options) {
+        node('div',parent,`Поставщик в копии: ${name||'пусто'}. Выбери оригинал для сравнения:`,'note');
+        for(const candidate of diff.options) {
+          const label=`${new URL(candidate.origin).host} · ${candidate.original.name} · ${M.percent(candidate.original.value)}`;
+          if(parent!==card) node('div',parent,label,'note');
+          else button(node('div',parent,null,'row'),label,()=>{
+            choice={code,name,origin:candidate.origin,original:candidate.original.name};
+            update(true);
+          },!diff.needsChoice && diff.origin===candidate.origin?'primary':'');
+        }
+        if(diff.needsChoice) return;
+      }
+      node('div',parent,'Оригинал: '+origin,'note');
       for (const [field,label,was,now] of [
-        ['supplier','Поставщик',diff.original.name,name || 'пусто'],
+        ['supplier','Поставщик',M.supplier(diff.original.name),name || 'пусто'],
         ['markup','Наценка',M.percent(diff.original.value),value == null ? 'пусто или не число' : M.percent(value)]
       ]) {
         if (!diff[field]) continue;
@@ -264,6 +350,10 @@
         node('b',row,`${label}: ${now}`);
         node('small',row,'В оригинале: '+was);
         if (parent===card) button(row,'К полю',()=>focusField(field));
+      }
+      if(canAccept(state) && parent===card) {
+        const where=demo?'в примере':data.team?.write?'для всей команды':'на этом сайте в браузере';
+        node('div',parent,`«Оставить» запомнит оба названия как одного поставщика ${where}. Наценка проверяется отдельно.`,'note');
       }
       if (error) node('div',parent,error,'note');
       return;
@@ -281,9 +371,9 @@
       node('div',parent,info.join(' · '),'note');
     }
     if(code && !M.codeId(code)) node('div',parent,'Код 1С длиннее 100 символов. Сверка недоступна.','note');
-    else if(state.sharedCard) node('div',parent,`Код 1С ${code}: совпадает с общим оригиналом.`,'note');
-    else if (data.source) node('div',parent,!source?.config ? 'Источник отключён.' :
-      !M.codeId(code) ? 'Нет кода 1С для сверки.' : diff ? `Код 1С ${code}: совпадает с оригиналом.` : `Код 1С ${code}: оригинал ещё не сохранён.`,'note');
+    else if(diff) node('div',parent,`Код 1С ${code}: совпадает с оригиналом. Источник: ${origin}.`,'note');
+    else if (M.sources(data).length) node('div',parent,
+      !M.codeId(code) ? 'Нет кода 1С для сверки.' : `Код 1С ${code}: в выбранных источниках нет оригинала.`,'note');
     else if (!demo) node('div',parent,!M.codeId(code) ? 'Код 1С пуст. Будет записана только наценка.' :
       data.team?.group==='copy' ? `Код 1С ${code}: общий оригинал не найден.` : `Код 1С · ${code}`,'note');
   }
@@ -302,19 +392,40 @@
   function current() {
     const c = data?.config;
     if (!c || c.path !== route()) return null;
-    const supplier = single(c.supplier), markup = single(c.markup), save = single(c.save), codeEl = single(c.code);
+    const markup=single(c.markup);
+    const form=markup?.closest('form');
+    const supplier=supplierField(c.supplier,form||document) || (form && supplierField(c.supplier));
+    const codeEl=single(c.code,form||document) || (form && single(c.code));
+    let save=single(c.save);
+    if(!save && form && form.contains(codeEl) && form.contains(supplier)) {
+      save=single(c.save,form);
+      if(!save && CSS.supports(`selector(${c.save})`)) {
+        const choices=[...form.querySelectorAll(c.save)];
+        const labeled=choices.filter(el=>/^сохранить(?:\s|$)/i.test(M.clean(el.innerText||el.value||el.title)));
+        const submit=choices.filter(el=>el.type==='submit');
+        if(labeled.length===1) save=labeled[0];
+        else if(!labeled.length && submit.length===1) save=submit[0];
+      }
+    }
     if (!save?.matches(buttons) || !safe(supplier) || !safe(markup) || !safe(codeEl)) return null;
     const code = read(codeEl);
-    const name = read(supplier);
+    const name = supplierText(supplier);
     const value = M.parse(read(markup));
     const group = team && TeamMemory.groupOf(data);
     const shared = team?.[group]?.suppliers.get(M.key(name));
-    const local = data.rows.find(x => x.id === M.key(name))?.list || [];
+    const local = data.rows.find(x => M.key(x.name) === M.key(name))?.list || [];
     const sharedStats = !!shared && (shared.length>=10 || shared.length>=local.length);
     const list = sharedStats ? shared : local;
-    const sharedCard = group==='copy' && M.compare(team.original,code,name,value);
-    const diff = sharedCard || (data.source && source?.config ? M.compare(source,code,name,value) : null);
-    return {name, value, stat:M.stats(list,value), save, code, diff, sharedStats, sharedCard:!!sharedCard};
+    const aliases=[...(team?.aliases||[]),...(data.aliases||[])];
+    let diff=M.compareSources(originals,code,name,value,aliases,choice);
+    if(!diff?.options || diff.needsChoice) choice=null;
+    // Historical Firebase rows have no domain. Use them only when no selected
+    // source has this code, and clearly label their provenance in the panel.
+    if(!diff && group==='copy') {
+      const legacy=M.compare(team.legacy,code,name,value,aliases);
+      if(legacy) diff={...legacy,shared:true};
+    }
+    return {name,value,stat:M.stats(list,value),save,code,diff,sharedStats,sharedCard:!!diff?.shared};
   }
   function update(force=false) {
     if (picking || drag || !document.documentElement) return;
@@ -327,9 +438,9 @@
     }
     const {name, value, stat, diff, code} = state;
     const mismatch = diff?.supplier || diff?.markup;
-    const isCopy=!!data.source || data.team?.group==='copy';
+    const isCopy=!!M.sources(data).length || data.team?.group==='copy';
     const status=M.status(state,isCopy,error);
-    const pair = JSON.stringify([M.key(name),value,code,diff,data.source,!!source?.config,stat.warn]);
+    const pair = JSON.stringify([M.key(name),value,code,diff,M.sources(data),originals.length,stat.warn]);
     activePair=pair;
     if (dismissed !== pair) dismissed = null;
     const warn = status.mood==='warn';
@@ -363,7 +474,8 @@
         const field=!name || name.length>150?'supplier':value==null || stat.warn?'markup':'code';
         button(row,'К полю',() => focusField(field),'primary');
       }
-      button(row,'Оставить',minimize);
+      if(canAccept(state)) button(row,'Оставить',e=>{if(e.isTrusted) supplierDecision(state);},'primary');
+      else button(row,'Скрыть',minimize);
     }
     if (release) {
       button(node('div',card,null,'row'),`Обновить до ${release.version} →`,e=>{
@@ -411,7 +523,8 @@
     if (!e.isTrusted || !picking || picking.length >= 4) return;
     const el = pickTarget(e);
     if (!el) return step('Выбери обычное поле, список или кнопку на странице.');
-    const s = identify(el);
+    const original=picking.length===0 && underlying(el);
+    const s = (original && identify(original)) || identify(el);
     if (!s || picking.includes(s)) return step('Не удалось однозначно определить элемент. Попробуй другой.');
     picking.push(s);
     if (picking.length < 4) return step();
@@ -429,10 +542,9 @@
   };
   function saveClick(e) {
     if (!e.isTrusted || picking || e.target === host || !data?.config) return;
-    const save = e.target.closest?.(buttons);
-    if (!save || !save.matches(data.config.save)) return;
+    if (!e.target.closest?.(buttons)) return;
     const state = current();
-    if (!state || state.save !== save) return;
+    if (!state?.save.contains(e.target)) return;
     const {name,value,code} = state;
     if (!name || name.length>150 || value == null) {
       error = 'Запись пропущена: проверь поставщика и числовую наценку.';
@@ -492,12 +604,14 @@
   }
   if (demo) {
     data = {config:{supplier:'#supplier',markup:'#markup',code:'#code',save:'#save',path:route()},rows:[],source:'https://original.example'};
-    source = {config:{},rows:[]};
+    const source = {config:{},rows:[]};
+    originals=[{origin:data.source,source}];
     M.record(source,'Авиатор',30,'00127');
     for (let i=0;i<10;i++) M.record(data,'Авиатор',30);
     for (let i=0;i<7;i++) M.record(data,'Восток',25);
     document.addEventListener('example',e=>{
       data.source=e.detail==='copy'?'https://original.example':'';
+      originals=data.source?[{origin:data.source,source}]:[];
       error='';
       opened=false;
       dismissed=null;
@@ -518,11 +632,10 @@
       const rev = ++revision;
       const all = await chrome.storage.local.get(null);
       const local=all[storeKey];
-      const other=local?.source && all['site:'+local.source];
       if (rev !== revision) return;
       data = local;
-      source = other;
       team = local?.config && globalThis.TeamMemory && TeamMemory.groupOf(local) ? TeamMemory.view(all) : null;
+      originals=local?.config?TeamMemory.originals(all,local,team):[];
       update();
     }
     function setRelease(state) {
@@ -533,7 +646,7 @@
     chrome.storage.local.get('release').then(({release})=>setRelease(release));
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area==='local' && changes.release) setRelease(changes.release.newValue);
-      if (area === 'local' && (changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
+      if (area === 'local' && (changes.templates || changes.sharedAliases || changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
     });
     refresh().then(start);
   }

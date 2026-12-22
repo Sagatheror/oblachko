@@ -1,6 +1,10 @@
 (() => {
   const clean = s => String(s ?? '').trim().replace(/\s+/g, ' ');
-  const key = s => clean(s).toLocaleLowerCase('ru');
+  // Select2's remove control is sometimes included in the rendered label.
+  // Keep the letters X and Х and punctuation inside the supplier name intact.
+  const supplier = s => clean(s).replace(/^(?:[×✕✖]\s*)+/u,'');
+  const key = s => supplier(s).toLocaleLowerCase('ru');
+  const sources = data => data?.sources ?? (data?.source ? [data.source] : []);
   function parse(s) {
     const raw = clean(s).replace(/\s*%$/, '').replace(',', '.');
     if (!/^[+-]?(?:\d{1,6}(?:\.\d{1,6})?|\.\d{1,6})$/.test(raw)) return null;
@@ -19,10 +23,41 @@
     const text = clean(code);
     return text && text.length <= 100 ? 'code:' + text : '';
   }
-  function compare(source, code, name, value) {
+  function samePair(pair,a,b) {
+    const first=key(pair.original),second=key(pair.copy);
+    return (first===key(a) && second===key(b)) || (first===key(b) && second===key(a));
+  }
+  function compare(source, code, name, value,aliases=[]) {
     const original = source?.copies?.[codeId(code)];
     if (!original) return null;
-    return {original, supplier:key(original.name)!==key(name), markup:original.value!==value};
+    const different=key(original.name)!==key(name);
+    const alias=different && aliases.find(pair=>samePair(pair,original.name,name));
+    return {original, supplier:different && !alias, markup:original.value!==value,alias:alias||null};
+  }
+  function compareSources(candidates,code,name,value,aliases,choice) {
+    let best=null,score=-1;
+    const seen=new Set();
+    const options=[];
+    for(const {origin,shared,source} of candidates) {
+      // A stale local copy must not mask a newer shared card from the same site.
+      if(seen.has(origin)) continue;
+      const diff=compare(source,code,name,value,aliases);
+      if(!diff) continue;
+      seen.add(origin);
+      if(diff.supplier) options.push({...diff,origin,shared});
+      const rank=(diff.supplier?0:2)+(diff.markup?0:1);
+      if(rank>score) {
+        best={...diff,origin,shared};
+        score=rank;
+      }
+      if(score===3) break;
+    }
+    if(best?.supplier && new Set(options.map(d=>key(d.original.name))).size>1) {
+      const selected=options.find(d=>choice?.code===code && choice.name===name &&
+        d.origin===choice.origin && d.original.name===choice.original);
+      return {...(selected||best),options,needsChoice:!selected};
+    }
+    return best;
   }
   // Dismissing a notice only closes the panel. The face still reflects the check.
   function status({name,value,code,diff,stat},isCopy,error) {
@@ -39,17 +74,19 @@
     if(!stat.ready) return wait('Нет устойчивой наценки','…');
     return {mood:'ok',title:'Наценка в норме',badge:''};
   }
-  function record(data, supplier, value, code) {
-    const name = clean(supplier);
+  function record(data, rawName, value, code) {
+    const name = supplier(rawName);
     if (!name || name.length > 150 || value == null || parse(value) !== value) {
       throw Error('Проверь поставщика и наценку.');
     }
     const id = key(name);
-    let row = data.rows.find(x => x.id === id);
+    let row = data.rows.find(x => key(x.name) === id);
     if (!row) {
       row = {id, name, list: []};
       data.rows.push(row);
     }
+    row.name=name;
+    row.id=id;
     row.list.push(value);
     const removed = row.list.length > 100 ? row.list.shift() : null;
     data.last = {id, name, value, removed, at: Date.now()};
@@ -74,5 +111,5 @@
     }
     delete data.last;
   }
-  globalThis.MarkupMemory = {clean, key, parse, percent, stats, record, undo, compare, codeId, status};
+  globalThis.MarkupMemory = {clean,supplier,key,sources,parse,percent,stats,record,undo,compare,compareSources,samePair,codeId,status};
 })();

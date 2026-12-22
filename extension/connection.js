@@ -72,21 +72,25 @@
     }
     if(!write) return r.json();
   }
-  async function exchange(s,ops,revision,previous=[],refresh=true) {
+  async function exchange(s,ops,revision,previous=[],refresh=true,previousAliases=[]) {
     if(ops.length) {
       const patch={revision:crypto.randomUUID()};
-      for(const {id,remove,...row} of ops) {
-        patch['entries/'+(remove||id)]=remove ? null : {...row,uid:s.uid};
+      for(const {id,remove,alias,forgetAlias,...row} of ops) {
+        if(alias) patch['aliases/'+id]={original:alias.original,copy:alias.copy,uid:s.uid};
+        else if(forgetAlias) patch['aliases/'+forgetAlias]=null;
+        else patch['entries/'+(remove||id)]=remove ? null : {...row,uid:s.uid};
       }
       await request(s,'team',patch);
       // Avoid downloading every card for every click. Keep the old revision so
       // the next scheduled read also picks up concurrent edits on other devices.
-      if(!refresh) return {sharedEntries:TeamMemory.merge(previous,ops)};
+      if(!refresh) return {sharedEntries:TeamMemory.merge(previous,ops),
+        sharedAliases:TeamMemory.aliases(previousAliases,ops)};
     } else if(revision && await request(s,'team/revision')===revision) return {};
     const team=await request(s,'team') || {};
     const entries=Object.entries(team.entries||{}).map(([id,row])=>({...row,id}));
     const templates=Object.values(team.templates||{}).map(text=>TeamMemory.template(JSON.parse(text)));
-    return {templates,teamRevision:team.revision||null,
+    const sharedAliases=Object.entries(team.aliases||{}).map(([id,row])=>TeamMemory.alias({...row,id})).filter(Boolean);
+    return {templates,sharedAliases,teamRevision:team.revision||null,
       sharedEntries:TeamMemory.merge(TeamMemory.validate(entries),[])};
   }
   async function publish(s,template) {

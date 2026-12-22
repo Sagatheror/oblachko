@@ -64,13 +64,29 @@ async function init() {
       'Выбери поставщика, наценку, код 1С и кнопку сохранения. Доступ запрашивается для этого сайта.';
   if (enabled) {
     const all = await chrome.storage.local.get(null);
-    $('pair').hidden = false;
+    const chosen=MarkupMemory.sources(data);
+    const options=new Set(chosen);
     for (const [k,v] of Object.entries(all)) {
-      if (k.startsWith('site:') && k!==id && v.config) $('source').add(new Option(k.slice(5), k.slice(5)));
+      if (k.startsWith('site:') && k!==id && v?.config && TeamMemory.groupOf(v)!=='copy') options.add(k.slice(5));
     }
-    if(data.source && !all['site:'+data.source]?.config) $('source').add(new Option(data.source+' (шаблон)',data.source));
-    $('source').value = data.source || '';
-    $('source').onchange = () => send('source');
+    if(data.team?.group!=='') for(const t of templates||[]) {
+      if(t.origin!==origin && t.group==='original') options.add(t.origin);
+    }
+    $('pair').hidden=!options.size;
+    $('sources').replaceChildren();
+    for(const s of options) {
+      const label=document.createElement('label'),input=document.createElement('input');
+      input.type='checkbox';
+      input.value=s;
+      input.checked=chosen.includes(s);
+      label.append(input,s);
+      $('sources').append(label);
+    }
+    $('applySources').onclick=()=>{
+      const sources=[...$('sources').querySelectorAll('input:checked')].map(i=>i.value);
+      if(sources.length && data.team?.group==='original' && !confirm(`Изменить роль ${origin} на «Копии»?`)) return;
+      return send('source',{sources});
+    };
   }
   if (enabled) $('setup').textContent = 'Выбрать поля заново';
   $('setup').onclick = async () => {
@@ -81,9 +97,9 @@ async function init() {
       window.close();
     } catch (e) {fail(e);}
   };
-  async function send(op) {
+  async function send(op,extra={}) {
     try {
-      const result = await chrome.runtime.sendMessage({op, origin, source:$('source').value, at:data.last?.at});
+      const result = await chrome.runtime.sendMessage({op, origin, ...extra, at:data.last?.at});
       if (result?.error) throw Error(result.error);
       location.reload();
     } catch (e) {fail(e);}
@@ -93,7 +109,7 @@ async function init() {
   $('history').hidden = false;
   $('undo').hidden = !data.last;
   const {percent,stats} = MarkupMemory;
-  if (data.last) $('last').textContent = `Последняя: ${data.last.name} · ${percent(data.last.value)} · ${data.last.code || 'без кода 1С'}`;
+  if (data.last) $('last').textContent = `Последняя: ${MarkupMemory.supplier(data.last.name)} · ${percent(data.last.value)} · ${data.last.code || 'без кода 1С'}`;
   $('undo').onclick = () => send('undo');
   $('clear').onclick = () => {
     if ($('clear').dataset.sure) return send('clear');
@@ -105,11 +121,11 @@ async function init() {
     const {total,usual,hits} = stats(row.list);
     const line = document.createElement('div');
     const name=document.createElement('b');
-    name.textContent=row.name;
+    name.textContent=MarkupMemory.supplier(row.name);
     line.append(name,`Здесь: ${percent(usual)} (${hits} из ${total})`);
     if(team) {
       const description=document.createElement('small');
-      const shared=stats(team.suppliers.get(row.id)||[]);
+      const shared=stats(team.suppliers.get(MarkupMemory.key(row.name))||[]);
       description.textContent=shared.total?`В группе Firebase: ${percent(shared.usual)} (${shared.hits} из ${shared.total})`:'В этой группе Firebase пока нет записей';
       line.append(description);
     }

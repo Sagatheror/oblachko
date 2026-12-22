@@ -6,13 +6,13 @@ const profile = path.join(temp,'profile');
 const dir = path.join(temp,'extension');
 fs.cpSync(path.join(__dirname,'extension'),dir,{recursive:true});
 const manifest = require(path.join(dir,'manifest.json'));
-manifest.host_permissions = ['https://a.example/*','https://b.example/*'];
+manifest.host_permissions = ['https://a.example/*','https://b.example/*','https://c.example/*'];
 fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
 // Exercise the real service worker, storage, permissions and UI against a
 // temporary in-memory Firebase endpoint. Never send test cards to production.
 function fakeFirebase() {
   const live=globalThis.fetch;
-  const accounts={},members={},team={entries:{},templates:{}};
+  const accounts={},members={},team={entries:{},templates:{},aliases:{}};
   globalThis.fetch=async (url,options={})=>{
     const u=new URL(url);
     if(u.hostname==='identitytoolkit.googleapis.com') {
@@ -123,7 +123,20 @@ async function exercise(ctx,popup) {
     if(!sessions.has(p))sessions.set(p,await ctx.newCDPSession(p));
     return (await sessions.get(p).send('Accessibility.getFullAXTree')).nodes.map(n=>n.name?.value).filter(Boolean).join(' ');
   }
-  async function setup(origin) {
+  async function clickCloudButton(p,label) {
+    await p.bringToFront();
+    await until(async()=>(await text(p)).includes(label));
+    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const session=sessions.get(p);
+    const button=(await session.send('Accessibility.getFullAXTree')).nodes.find(n=>n.role?.value==='button' && n.name?.value===label);
+    assert(button,label);
+    const backendNodeId=button.backendDOMNodeId;
+    await session.send('DOM.scrollIntoViewIfNeeded',{backendNodeId});
+    const {model}=await session.send('DOM.getBoxModel',{backendNodeId});
+    const [x,y,,,right,bottom]=model.content;
+    await p.mouse.click((x+right)/2,(y+bottom)/2);
+  }
+  async function setup(origin,expected='Обучение') {
     const p = await ctx.newPage();
     await p.goto(origin+'/edit/123');
     await popup.evaluate(async origin=>{
@@ -137,7 +150,7 @@ async function exercise(ctx,popup) {
     }
     assert(!await p.evaluate(()=>window.saved));
     await until(async()=>!!(await store(origin))?.config);
-    await until(async()=> (await text(p)).includes('Обучение'));
+    await until(async()=> (await text(p)).includes(expected));
     return p;
   }
   const a=await setup(originA);
@@ -284,6 +297,111 @@ async function exercise(ctx,popup) {
   await until(async()=>await team.locator('#refresh').isEnabled());
   assert.equal((await store(originB)).last.value,25);
   console.log('Shared settings, training and card sync passed');
+  // Recreate old Select2 templates with a per-load ID, a removal control
+  // and a save button whose class is also used for other actions.
+  const originC='https://c.example';
+  let suffix=10;
+  await ctx.route('https://*.example/form**',route=>{
+    const copy=route.request().url().startsWith(originB);
+    const supplier=copy?`<ul class="select2-selection__rendered"><li class="select2-selection__choice">
+      <span class="select2-selection__choice__remove">×</span>Карло</li></ul>`:
+      `<select hidden name="provider"><option value="1">Карло (С НДС)</option></select>
+       <span class="select2-container"><span class="select2-selection__rendered" id="select2-provider-${++suffix}-container">Карло (С НДС)</span></span>`;
+    return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!DOCTYPE html>
+      <form onsubmit="return false">${supplier}
+      <select name="price"><option value="1">30 %</option><option value="2">25 %</option></select>
+      <input name="number" value="00127">
+      <button class="btn-sm" type="button">Отмена</button>
+      <button class="btn-sm" type="submit"><span>Сохранить</span></button></form>`});
+  });
+  async function switchUser(name) {
+    await team.click('#profile summary');
+    await team.click('#logout');
+    await team.waitForSelector('#login:visible');
+    await login(name);
+    await team.waitForSelector('#workspace:visible');
+  }
+  const teamSend=async payload=>{
+    const r=await team.evaluate(m=>chrome.runtime.sendMessage(m),payload);
+    assert(r.ok,r.error);
+  };
+  await switchUser('owner');
+  await team.waitForSelector('#owner:visible');
+  const c=await setup(originC,'Наценка в норме');
+  await popup.evaluate(async()=>{
+    for(const letter of ['b','c']) {
+      const key='site:https://'+letter+'.example',data=(await chrome.storage.local.get(key))[key];
+      data.config={path:'/form',supplier:letter==='c'?'span[id="select2-provider-aa-container"]':'ul.select2-selection__rendered',
+        markup:'select[name="price"]',code:'input[name="number"]',save:'button.btn-sm',version:Date.now()};
+      await chrome.storage.local.set({[key]:data});
+    }
+  });
+  await teamSend({op:'teamSettings',origin:originC,group:'original',write:true});
+  await teamSend({op:'publish',origin:originC,group:'original'});
+  await c.goto(originC+'/form?i=1');
+  await until(async()=>(await text(c)).includes('Обучение'));
+  await c.getByText('Отмена',{exact:true}).click();
+  assert.equal((await store(originC)).rows.length,0);
+  await c.locator('button span').click();
+  await until(async()=> (await store(originC)).last?.name==='Карло (С НДС)');
+  await c.goto(originC+'/form?i=2');
+  await c.locator('input').fill('00128');
+  await c.locator('button span').click();
+  await until(async()=> (await store(originC)).rows[0].list.length===2);
+  await popup.evaluate(async origin=>{
+    const query=chrome.tabs.query;
+    chrome.tabs.query=async()=>[{url:origin+'/form'}];
+    try {await init();} finally {chrome.tabs.query=query;}
+  },originB);
+  await popup.locator('#settings summary').click();
+  assert(await popup.locator(`#sources input[value="${originA}"]`).isChecked());
+  await popup.locator(`#sources input[value="${originC}"]`).check({timeout:3000});
+  await popup.click('#applySources');
+  await until(async()=> (await store(originB)).sources?.length===2);
+  await teamSend({op:'publish',origin:originB,group:'copy'});
+  await b.goto(originB+'/form');
+  await until(async()=> (await text(b)).includes('Поставщик в копии: Карло'));
+  await switchUser('employee');
+  await teamSend({op:'install',origins:[originB,originC],write:true});
+  assert.deepEqual((await store(originB)).sources,[originA,originC]);
+  await c.reload();
+  await c.locator('input').fill('00129');
+  await c.locator('button span').click();
+  await until(async()=> (await store(originC)).rows[0].list.length===3);
+  await b.locator('button span').click();
+  await until(async()=> (await store(originB)).last?.name==='Карло');
+  await until(async()=> !(await store(originB)).outbox.length);
+  assert.doesNotMatch(await text(b),/Оставить/);
+  await clickCloudButton(b,'c.example · Карло (С НДС) · 30 %');
+  await clickCloudButton(b,'Оставить');
+  await until(async()=> (await text(b)).includes('Копия совпадает'));
+  await until(async()=> (await team.textContent('#pairCount'))==='1');
+  await b.reload();
+  await b.locator('input').fill('00129');
+  await until(async()=> (await text(b)).includes('Копия совпадает'));
+  await b.locator('select').selectOption('2');
+  await until(async()=> (await text(b)).includes('В оригинале: 30 %'));
+  assert.doesNotMatch(await text(b),/Оставить/);
+  await switchUser('owner');
+  await team.waitForSelector('#owner:visible');
+  await b.locator('select').selectOption('1');
+  await until(async()=> (await text(b)).includes('Копия совпадает'));
+  await team.click('#aliases summary');
+  await team.click('#pairs button');
+  await until(async()=> (await text(b)).includes('Копия отличается'));
+  await clickCloudButton(b,'Оставить');
+  await until(async()=> (await text(b)).includes('Копия совпадает'));
+  assert.equal((await store(originB)).aliases.length,1);
+  assert.equal(await team.textContent('#pairCount'),'0');
+  const cloud=await position(b);
+  await b.mouse.click(cloud.x,cloud.y);
+  await clickCloudButton(b,'Отменить соответствие');
+  await until(async()=> (await text(b)).includes('Копия отличается'));
+  assert.equal((await store(originB)).aliases.length,0);
+  await b.locator('select').selectOption('2');
+  await b.locator('button span').click();
+  await until(async()=> (await store(originB)).last.value===25);
+  console.log('Select2 reopens, multiple sources, shared supplier approval and revocation passed');
   const future = '2.10.0';
   await popup.evaluate(version=>chrome.storage.local.set({release:{version,notes:'Проверка',checked:Date.now()}}),future);
   await until(async()=>(await text(b)).includes(future));

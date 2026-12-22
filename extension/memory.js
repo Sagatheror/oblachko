@@ -12,7 +12,7 @@
           !name || !validText(code,100) || typeof value!=='number' || M.parse(value)!==value ||
           !Number.isSafeInteger(at) || at<0) return [];
       seen.add(id);
-      return {id,group,name,value,code,at};
+      return {id,group,name,value,code,at,...(validOrigin(row.origin)?{origin:row.origin}:{})};
     });
   }
   function validOrigin(origin) {
@@ -28,15 +28,18 @@
   const selector=/^[a-z][\w-]*(?:\.(?:[\w\u0080-\uFFFF-]|\\[a-f0-9]{1,6} |\\[^\r\n])+|\[(?:name|data-testid|id|aria-label|placeholder|title|type)="(?:[^"\\\r\n]|\\[^\r\n])+"\])?$/;
   function template(t) {
     const {origin,source,group,config,seed}=t;
+    const sources=M.sources(t);
     const {path,version,supplier,markup,code,save}=config||{};
     const fields=[supplier,markup,code,save];
     if(!validOrigin(origin) || (source && (!validOrigin(source) || source===origin)) ||
+      !Array.isArray(sources) || sources.some(s=>!validOrigin(s) || s===origin) ||
       !groups.includes(group) || !Number.isSafeInteger(version) ||
       typeof path!=='string' || path.length>2048 || (path && !path.startsWith('/')) || /[?#]/.test(path) ||
       new Set(fields).size!==4 || fields.some(s=>typeof s!=='string' || s.length>512 || !selector.test(s))) {
       throw Error('Проверь адрес и поля шаблона.');
     }
-    const result={origin,source:group==='copy'?source||'':'',group,config:{path,version,supplier,markup,code,save}};
+    const list=group==='copy'?[...new Set(sources)]:[];
+    const result={origin,source:list[0]||'',sources:list,group,config:{path,version,supplier,markup,code,save}};
     if(seed) {
       const number=v=>typeof v==='number' && M.parse(v)===v;
       const name=n=>validText(n,150) && n;
@@ -50,13 +53,13 @@
     }
     return result;
   }
-  function snapshot(data,entries=[],uid,group) {
+  function snapshot(data,entries=[],uid,group,origin) {
     // Older profiles only store lists of values, without event IDs. Subtract
     // matching saves from this account and group, one occurrence at a time.
     const sent=new Map(),codes=new Set();
     const key=(name,value)=>JSON.stringify([M.key(name),value]);
     for(const row of entries) {
-      if(row.group!==group) continue;
+      if(row.group!==group || (origin && row.origin && row.origin!==origin)) continue;
       if(row.code) codes.add(row.code);
       if(row.uid!==uid) continue;
       const k=key(row.name,row.value);
@@ -76,14 +79,31 @@
       .filter(c=>!codes.has(c.code));
     return {rows,cards};
   }
-  function entry(group,last) {
-    return {id:crypto.randomUUID(),group,name:last.name,value:last.value,code:last.code||'',at:last.at};
+  function entry(group,last,origin) {
+    return {id:crypto.randomUUID(),group,name:last.name,value:last.value,code:last.code||'',at:last.at,
+      ...(origin?{origin}:{})};
+  }
+  function alias(row) {
+    const {id,original,copy,uid}=row||{};
+    if(!validID(id) || !validText(original,150) || !validText(copy,150) ||
+      !M.key(original) || !M.key(copy) || M.key(original)===M.key(copy) ||
+      (uid!=null && (typeof uid!=='string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)))) return null;
+    return {id,original:M.supplier(original),copy:M.supplier(copy),...(uid?{uid}:{})};
+  }
+  function aliases(saved=[],operations=[]) {
+    const pairs=new Map(saved.map(p=>[p.id,p]));
+    for(const op of operations) {
+      if(op.alias) pairs.set(op.id,op.alias);
+      if(op.forgetAlias) pairs.delete(op.forgetAlias);
+    }
+    return [...pairs.values()];
   }
   // An operation may be retried after losing the response to a successful PATCH.
   // Retain 100 observations per supplier plus the last two values of every code.
   function merge(entries,operations) {
     const rows = new Map(entries.map(r=>[r.id,r]));
     for (const op of operations) {
+      if(op.alias || op.forgetAlias) continue;
       if (op.remove) rows.delete(op.remove);
       else if (!rows.has(op.id)) rows.set(op.id,op);
     }
@@ -97,44 +117,74 @@
     for (let i=ordered.length-1;i>=0;i--) {
       const row=ordered[i];
       const inHistory=keep(suppliers,row.group+':'+M.key(row.name),100);
-      const inCards=row.code && keep(codes,row.group+':'+row.code,2);
+      const inCards=row.code && keep(codes,JSON.stringify([row.group,row.origin,row.code]),2);
       if(inHistory || inCards) result.push(row);
     }
     return result.reverse();
   }
   function index(entries,templates=[]) {
     const make=()=>({suppliers:new Map(),copies:Object.create(null)});
-    const result={original:make(),copy:make()};
-    for (const {group,seed} of templates) {
+    const result={original:make(),copy:make(),bySource:new Map(),legacy:make()};
+    function card(group,origin,code,name,value) {
+      const id=M.codeId(code);
+      if(!id) return;
+      const item={name:M.supplier(name),value,origin};
+      result[group].copies[id]=item;
+      if(group!=='original') return;
+      if(!origin) result.legacy.copies[id]=item;
+      else {
+        if(!result.bySource.has(origin)) result.bySource.set(origin,{copies:Object.create(null)});
+        result.bySource.get(origin).copies[id]=item;
+      }
+    }
+    for (const {group,seed,origin} of templates) {
       if(!seed) continue;
-      const {suppliers,copies}=result[group];
+      const {suppliers}=result[group];
       for(const {name,list} of seed.rows) {
         const key=M.key(name);
         suppliers.set(key,[...(suppliers.get(key)||[]),...list].slice(-100));
       }
       // Cards already contributed to the original statistics.
-      for(const {code,name,value} of seed.cards) copies[M.codeId(code)]={name,value};
+      for(const {code,name,value} of seed.cards) card(group,origin,code,name,value);
     }
-    for (const {group,name,value,code} of entries) {
-      const {suppliers,copies}=result[group];
+    for (const {group,name,value,code,origin} of entries) {
+      const {suppliers}=result[group];
       const key=M.key(name);
       if (!suppliers.has(key)) suppliers.set(key,[]);
       const list=suppliers.get(key);
       list.push(value);
       if(list.length>100) list.shift();
-      if(code) copies[M.codeId(code)]={name,value};
+      if(code) card(group,origin,code,name,value);
     }
     return result;
   }
   function groupOf(data) {
-    return data?.team?.group ?? (data?.source ? 'copy' : 'original');
+    return data?.team?.group ?? (M.sources(data).length ? 'copy' : 'original');
+  }
+  function originals(all,data,team) {
+    const selected=M.sources(data);
+    const shared=groupOf(data)==='copy' && team;
+    const candidates=[];
+    for(const origin of selected) {
+      const local=all['site:'+origin];
+      const remote=shared && team.bySource.get(origin);
+      if(remote) candidates.push({origin,shared:true,source:remote});
+      if(local?.config) candidates.push({origin,shared:false,source:local});
+    }
+    if(shared && !selected.length) {
+      for(const [origin,source] of team.bySource) candidates.push({origin,source,shared:true});
+    }
+    return candidates;
   }
   function view(all) {
     const ops=[];
     for (const [k,v] of Object.entries(all)) {
       if(k.startsWith('site:') && v.team?.write) ops.push(...(v.outbox||[]));
     }
-    return index(merge(all.sharedEntries||[],ops),all.templates);
+    const summary=index(merge(all.sharedEntries||[],ops),all.templates);
+    summary.aliases=aliases(all.sharedAliases,ops);
+    summary.uid=all.account?.uid;
+    return summary;
   }
-  globalThis.TeamMemory={validate,entry,merge,index,groups,groupOf,view,template,snapshot,validOrigin,match};
+  globalThis.TeamMemory={validate,entry,alias,aliases,merge,index,groups,groupOf,view,originals,template,snapshot,validOrigin,match};
 })();
