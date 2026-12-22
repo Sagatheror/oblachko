@@ -17,3 +17,7 @@
 !/team.test.cjs
 !/database.rules.json
 !/test.cjs
+!/windows/
+!/windows/*.cs
+!/windows/*.ps1
+!/windows/*.cjs

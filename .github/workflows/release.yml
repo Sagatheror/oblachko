@@ -7,13 +7,15 @@ permissions:
   contents: write
 jobs:
   release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Check and package
+      - name: Check extension
+        shell: bash
         run: |
           set -eu
           version="$(node -p "require('./extension/manifest.json').version")"
@@ -26,14 +28,18 @@ jobs:
           node updates.test.cjs
           node team.test.cjs
           for file in extension/*.js; do node --check "$file"; done
-          zip -q -r "oblachko-$version.zip" extension start.html README.md
-          sha256sum "oblachko-$version.zip" > SHA256SUMS.txt
+      - name: Package extension and test Windows installer
+        shell: pwsh
+        run: |
+          ./windows/build.ps1
+          node windows/test.cjs
       - name: Publish stable release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$TAG" oblachko-*.zip SHA256SUMS.txt \
+          gh release create "$TAG" oblachko-*.zip Oblachko-Setup-*.exe SHA256SUMS.txt \
             --verify-tag --title "Облачко $TAG" --notes-file CHANGES.txt
           # A public, CORS-enabled fallback for offices sharing GitHub's API quota.
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/stable" --silent 2>/dev/null; then

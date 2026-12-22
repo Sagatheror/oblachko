@@ -7,7 +7,10 @@
 <style>
  main{margin:auto;max-width:94vw} #notes{white-space:pre-line;overflow-wrap:anywhere}
  button{background:#e2f4ef;color:#11675f;margin:6px 0}
- #install{background:#12675f;color:white} a{color:#10665e} [hidden]{display:none}
+  #install,#setup{background:#12675f;color:white}
+  #setup{display:inline-block;text-decoration:none;padding:12px;border-radius:10px;font:600 14px "Segoe UI"}
+  #error{color:#a53627} button:disabled{opacity:.65;cursor:progress}
+  a{color:#10665e} [hidden]{display:none!important}
 </style>
 <main>
   <header><span>☁</span> Облачко <small id="current"></small></header>
@@ -18,10 +21,12 @@
     <p id="notes"></p>
     <p><a id="link" target="_blank" rel="noopener noreferrer">Открыть выпуски на GitHub ↗</a></p>
     <aside id="help" hidden></aside>
+    <p id="error" role="alert" hidden></p>
+    <a id="setup" hidden>Скачать установщик для Windows</a>
     <button id="install" hidden>Обновить и перезапустить расширение</button>
     <button id="check">Проверить ещё раз</button>
   </section>
-  <p>Проверка идёт через GitHub Releases. История, коды и настройки остаются в профиле. Удалять расширение не нужно. После перезапуска обнови рабочие вкладки.</p>
+  <p>Проверка идёт через GitHub Releases. Не удаляй расширение: история, коды и настройки останутся в прежнем профиле. После перезапуска обнови рабочие вкладки.</p>
 </main>
 <script src="releases.js"></script>
 <script src="updates.js"></script>

@@ -9,6 +9,7 @@ async function version() {
     release?.checked ? 'обновлений нет' : 'проверка ещё не завершена';
   $('version').textContent = `Версия ${current} · ${status}`;
   $('release').hidden = !offer;
+  $('manage').hidden = !!offer;
   if (offer) $('release').textContent = `Обновить до ${offer.version} →`;
 }
 $('check').onclick = async () => {
@@ -25,7 +26,7 @@ $('check').onclick = async () => {
     $('check').textContent = 'Проверить обновления';
   }
 };
-$('release').onclick = ()=>chrome.tabs.create({url:chrome.runtime.getURL('updates.html')});
+$('manage').onclick = $('release').onclick = ()=>chrome.tabs.create({url:chrome.runtime.getURL('updates.html')});
 chrome.storage.onChanged.addListener((c,area)=>{if(area==='local' && c.release) version().catch(fail);});
 version().catch(fail);
 $('demo').onclick = () => chrome.tabs.create({url: chrome.runtime.getURL('demo.html')});

@@ -1,0 +1,73 @@
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const assert=require('node:assert/strict');
+const {execFileSync:exec}=require('node:child_process');
+const base=path.resolve(process.argv[2]||path.join(__dirname,'..'));
+const version=require('../extension/manifest.json').version;
+const zip=path.join(base,`oblachko-${version}.zip`);
+const setup=path.join(base,`Oblachko-Setup-${version}.exe`);
+const root=fs.realpathSync.native(fs.mkdtempSync(path.join(process.env.OBL_TEMP||os.tmpdir(),'Облачко тест ')));
+const target=path.join(root,'extension'),test=path.join(root,'test.exe');
+const csc=path.join(process.env.WINDIR,'Microsoft.NET','Framework','v4.0.30319','csc.exe');
+async function browser() {
+  const {chromium}=require(process.env.PW||'playwright-core');
+  // Use a temporary profile with an older local manifest and the current
+  // update UI. No production profile is opened or modified.
+  const manifest=path.join(target,'manifest.json');
+  const old=JSON.parse(fs.readFileSync(manifest,'utf8'));
+  old.version='1.4.0';
+  fs.writeFileSync(manifest,JSON.stringify(old));
+  const id=exec(test,['register',root,setup],{encoding:'utf8'}).trim();
+  const ctx=await chromium.launchPersistentContext(path.join(root,'profile'),{
+    executablePath:'C:\\Program Files\\Yandex\\YandexBrowser\\Application\\browser.exe',
+    headless:true,ignoreDefaultArgs:['--disable-extensions','--disable-component-extensions-with-background-pages'],
+    args:[`--load-extension=${target}`,'--no-default-browser-check','--enable-unsafe-extension-debugging']
+  });
+  try {
+    const ep=await ctx.newPage();
+    await ep.goto('chrome://extensions/');
+    const dev=ep.locator('extensions-toolbar').getByRole('switch');
+    if(!await dev.isChecked({timeout:4000})) await dev.click({timeout:4000});
+    if(!ctx.serviceWorkers().some(w=>w.url().includes(id))) {
+      const session=await ctx.browser().newBrowserCDPSession();
+      const loaded=await session.send('Extensions.loadUnpacked',{path:target});
+      assert.equal(loaded.id,id);
+    }
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(10000);
+    const url=`chrome-extension://${id}/updates.html`;
+    await p.goto(url);
+    const status=await p.evaluate(()=>chrome.runtime.sendNativeMessage('ru.oblachko.update.'+chrome.runtime.id,{op:'status'}));
+    assert.deepEqual(status,{ok:true,version:'1.4.0'});
+    console.log('Native messaging connected');
+    const release=process.env.OBL_RELEASE||'1.5.0';
+    await p.evaluate(async version=>{
+      await chrome.storage.local.set({release:{version,checked:Date.now()},testHistory:'preserved'});
+    },release);
+    await p.reload();
+    await p.locator('#install').waitFor();
+    assert(await p.locator('#setup').isHidden());
+    const closed=p.waitForEvent('close',{timeout:60000});
+    await p.click('#install',{noWaitAfter:true}).catch(e=>{if(!p.isClosed())throw e;});
+    await Promise.race([closed,p.waitForSelector('#error:visible',{timeout:60000}).then(async()=>{
+      throw Error(await p.textContent('#error'));
+    }).catch(e=>{if(!p.isClosed()) throw e;})]);
+    assert.equal(JSON.parse(fs.readFileSync(manifest)).version,release);
+    const next=await ctx.newPage();
+    await next.goto(url);
+    assert.equal(await next.evaluate(()=>chrome.runtime.getManifest().version),release);
+    assert.equal(await next.evaluate(async()=>(await chrome.storage.local.get('testHistory')).testHistory),'preserved');
+    console.log('GitHub ZIP, automatic restart and storage preservation passed:',release);
+  } finally { await ctx.close(); }
+}
+async function run() {
+  exec(csc,['/nologo','/codepage:65001','/out:'+test,'/main:Tests','/resource:'+zip+',release.zip','/r:System.Web.Extensions.dll',
+    '/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
+    ...['Setup.cs','Updater.cs','Tests.cs'].map(f=>path.join(__dirname,f))],{stdio:'inherit'});
+  exec(test,['test',root,zip],{stdio:'inherit'});
+  if(process.argv.includes('--preview')) exec(test,['preview',base,path.resolve(__dirname,'../extension')],{stdio:'inherit'});
+  if(process.argv.includes('--browser')) await browser();
+}
+run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{
+  if(fs.existsSync(path.join(root,'Updater'))) exec(test,['remove',root],{stdio:'inherit'});
+  fs.rmSync(root,{recursive:true,force:true,maxRetries:5});
+});
