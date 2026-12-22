@@ -8,6 +8,7 @@
   const fields = 'input,select,textarea,[contenteditable=true],[role=combobox],.select2-selection__rendered,.select2-chosen,.chosen-single,.filter-option-inner-inner';
   const buttons = 'button,input[type=submit],input[type=button],input[type=image],a,[role=button],[onclick]';
   const single = selector => {
+    if (!CSS.supports(`selector(${selector})`)) return null;
     const found = document.querySelectorAll(selector);
     return found.length === 1 ? found[0] : null;
   };
@@ -87,7 +88,7 @@
   screen.hidden = true;
   const card = node('div',root,null,'card');
   card.setAttribute('aria-live','polite');
-  let data, source, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release;
+  let data, source, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release, team;
 
   function clamp() {
     if (!host.isConnected || !host.style.left) return;
@@ -144,7 +145,7 @@
     const {name,value,stat,diff,code} = state;
     if (diff?.supplier || diff?.markup) {
       node('b',parent,'Код 1С · '+code,'name');
-      node('div',parent,'Оригинал: '+new URL(data.source).host,'note');
+      node('div',parent,state.sharedCard ? 'Оригинал: общая память' : 'Оригинал: '+new URL(data.source).host,'note');
       for (const [field,label,was,now] of [
         ['supplier','Поставщик',diff.original.name,name || 'пусто'],
         ['markup','Наценка',M.percent(diff.original.value),value == null ? 'пусто или не число' : M.percent(value)]
@@ -165,9 +166,16 @@
     const hint = stat.ready ? `${stat.hits} из ${stat.total} прошлых записей — ${M.percent(stat.usual)}.`
       : stat.total < 10 ? `Обучение: ${stat.total} из 10 записей.` : 'Пока нет устойчивой наценки.';
     node('div',parent,error || hint,'note');
-    if (!data.source && !demo) node('div',parent,M.codeId(code) ? `Код 1С · ${code}` : 'Код 1С пуст. Будет записана только наценка.','note');
-    if (data.source) node('div',parent,!source?.config ? 'Источник отключён.' :
+    if(state.sharedStats || data.team?.write) {
+      const info=[state.sharedStats?'Общая статистика':'Личная статистика'];
+      if(data.team?.write) info.push(data.outbox?.length ? `В очереди: ${data.outbox.length}` : 'Запись в Firebase');
+      node('div',parent,info.join(' · '),'note');
+    }
+    if(state.sharedCard) node('div',parent,`Код 1С ${code}: совпадает с общим оригиналом.`,'note');
+    else if (data.source) node('div',parent,!source?.config ? 'Источник отключён.' :
       !M.codeId(code) ? 'Нет кода 1С для сверки.' : diff ? `Код 1С ${code}: совпадает с оригиналом.` : `Код 1С ${code}: оригинал ещё не сохранён.`,'note');
+    else if (!demo) node('div',parent,!M.codeId(code) ? 'Код 1С пуст. Будет записана только наценка.' :
+      data.team?.group==='copy' ? `Код 1С ${code}: общий оригинал не найден.` : `Код 1С · ${code}`,'note');
   }
   async function floatCard() {
     try {
@@ -189,9 +197,14 @@
     const code = read(codeEl);
     const name = read(supplier);
     const value = M.parse(read(markup));
-    const list = data.rows.find(x => x.id === M.key(name))?.list || [];
-    const diff = source?.config ? M.compare(source,code,name,value) : null;
-    return {name, value, stat:M.stats(list,value), save, code, diff};
+    const group = team && TeamMemory.groupOf(data);
+    const shared = team?.[group]?.suppliers.get(M.key(name));
+    const local = data.rows.find(x => x.id === M.key(name))?.list || [];
+    const sharedStats = !!shared && (shared.length>=10 || shared.length>=local.length);
+    const list = sharedStats ? shared : local;
+    const sharedCard = group==='copy' && M.compare(team.original,code,name,value);
+    const diff = sharedCard || (source?.config ? M.compare(source,code,name,value) : null);
+    return {name, value, stat:M.stats(list,value), save, code, diff, sharedStats, sharedCard:!!sharedCard};
   }
   function update(force=false) {
     if (picking || drag || !document.documentElement) return;
@@ -207,7 +220,8 @@
     const pair = JSON.stringify([M.key(name),value,code,diff,data.source,!!source?.config]);
     if (dismissed !== pair) dismissed = null;
     const warn = (stat.warn || mismatch) && dismissed !== pair;
-    const signature = JSON.stringify([pair,stat,opened,warn,error,!!pip,release?.version]);
+    const signature = JSON.stringify([pair,stat,opened,warn,error,!!pip,release?.version,
+      state.sharedStats,state.sharedCard,data.team,data.outbox?.length]);
     if (!force && previous === signature && host.isConnected) return;
     previous = signature;
     show();
@@ -219,7 +233,7 @@
       header(box,title);
       values(box,state);
     }
-    if (!opened && (!warn || pip) && !error && (M.codeId(code) || !data.source || dismissed === pair)) {
+    if (!opened && (!warn || pip) && !error && (M.codeId(code) || (!data.source && data.team?.group!=='copy') || dismissed === pair)) {
       card.className = 'card pill' + (warn?' warn':'');
       node('span',card,'☁','logo');
       node('span',card,pip ? 'В окне' : diff && !mismatch ? 'Копия совпадает' : stat.total<10 ? `${stat.total} / 10` : 'Наценка');
@@ -377,12 +391,13 @@
     let revision = 0;
     async function refresh() {
       const rev = ++revision;
-      const local = (await chrome.storage.local.get(storeKey))[storeKey];
-      const k = 'site:' + local?.source;
-      const other = local?.source && (await chrome.storage.local.get(k))[k];
+      const all = await chrome.storage.local.get(null);
+      const local=all[storeKey];
+      const other=local?.source && all['site:'+local.source];
       if (rev !== revision) return;
       data = local;
       source = other;
+      team = local?.config && globalThis.TeamMemory && TeamMemory.groupOf(local) ? TeamMemory.view(all) : null;
       update();
     }
     function setRelease(state) {
@@ -393,7 +408,7 @@
     chrome.storage.local.get('release').then(({release})=>setRelease(release));
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area==='local' && changes.release) setRelease(changes.release.newValue);
-      if (area === 'local' && (changes[storeKey] || changes['site:'+data?.source])) refresh();
+      if (area === 'local' && (changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
     });
     refresh().then(start);
   }

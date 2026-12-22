@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 const fail = err => $('error').textContent = err.message;
+$('team').onclick = ()=>chrome.runtime.openOptionsPage();
 async function version() {
   const {release} = await chrome.storage.local.get('release');
   const current = chrome.runtime.getManifest().version;
@@ -11,6 +12,7 @@ async function version() {
   if (offer) $('release').textContent = `Обновить до ${offer.version} →`;
 }
 $('check').onclick = async () => {
+  $('error').textContent = '';
   $('check').disabled = true;
   $('check').textContent = 'Проверяю…';
   try {
@@ -31,17 +33,29 @@ $('demo').onclick = () => chrome.tabs.create({url: chrome.runtime.getURL('demo.h
 async function init() {
   const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
   if (!/^https?:\/\//.test(tab?.url)) return;
+  if (!URL.canParse(tab.url)) return;
   const {origin, hostname, protocol} = new URL(tab.url);
   const match = protocol + '//' + hostname + '/*';
   const id = 'site:' + origin;
-  const data = (await chrome.storage.local.get(id))[id];
+  const {[id]:data,templates,teamStatus} = await chrome.storage.local.get([id,'templates','teamStatus']);
+  const shared=templates?.some(t=>t.origin===origin);
+  if(shared && !data?.config) {
+    $('useTeam').hidden=false;
+    $('useTeam').onclick=()=>chrome.runtime.openOptionsPage();
+  }
+  if(data?.config) {
+    const mode=data.team?.group==='' || !teamStatus?.at ? 'Только локально' : data.team?.write ? 'Запись в Firebase' : 'Только чтение';
+    $('connection').textContent=mode + (data.outbox?.length ? ` · очередь: ${data.outbox.length}` : '') +
+      (data.team?.group!=='' && teamStatus?.error ? ` · ${teamStatus.error}` : '');
+  }
   const enabled = data?.config && await chrome.permissions.contains({origins:[match]});
   $('site').textContent = origin;
   $('setup').hidden = false;
   $('stop').hidden = !data?.config;
   $('info').textContent = enabled
     ? 'Настроено. Учитывается нажатие кнопки сохранения, даже если сайт позже вернул ошибку.'
-    : 'Выбери поставщика, наценку, код 1С и кнопку сохранения. Доступ запрашивается для этого сайта.';
+    : shared ? 'В команде уже настроены поля и кнопка сохранения для этого сайта.' :
+      'Выбери поставщика, наценку, код 1С и кнопку сохранения. Доступ запрашивается для этого сайта.';
   if (enabled) {
     const all = await chrome.storage.local.get(null);
     $('pair').hidden = false;
@@ -55,7 +69,7 @@ async function init() {
   $('setup').onclick = async () => {
     try {
       if (!await chrome.permissions.request({origins:[match]})) throw Error('Нет доступа к сайту.');
-      await chrome.scripting.executeScript({target:{tabId:tab.id}, files:['core.js','releases.js','page.js']});
+      await chrome.scripting.executeScript({target:{tabId:tab.id}, files:['core.js','releases.js','memory.js','page.js']});
       await chrome.tabs.sendMessage(tab.id, {op:'pick'});
       window.close();
     } catch (e) {fail(e);}
@@ -77,7 +91,7 @@ async function init() {
   $('clear').onclick = () => {
     if ($('clear').dataset.sure) return send('clear');
     $('clear').dataset.sure = '1';
-    $('clear').textContent = 'Да, удалить все записи сайта';
+    $('clear').textContent = 'Да, удалить локальные записи сайта';
   };
   for (const row of data.rows) {
     const {total,usual,hits} = stats(row.list);

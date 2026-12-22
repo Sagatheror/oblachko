@@ -2,6 +2,7 @@
   const project = 'Sagatheror/oblachko';
   const api = `https://api.github.com/repos/${project}/releases/latest`;
   const site = `https://github.com/${project}/releases`;
+  const stable = `https://raw.githubusercontent.com/${project}/stable/extension/manifest.json`;
   const valid = version => typeof version === 'string' &&
     /^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(version) &&
     version.split('.').every(n => Number(n) <= 65535);
@@ -28,5 +29,5 @@
     if (!response.ok) return null;
     return (await response.json()).version;
   }
-  globalThis.Releases = {api,site,valid,newer,parse,offer,localVersion};
+  globalThis.Releases = {api,site,stable,valid,newer,parse,offer,localVersion};
 })();

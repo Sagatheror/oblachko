@@ -24,6 +24,7 @@ jobs:
           echo "TAG=v$version" >> "$GITHUB_ENV"
           node core.test.cjs
           node updates.test.cjs
+          node team.test.cjs
           for file in extension/*.js; do node --check "$file"; done
           zip -q -r "oblachko-$version.zip" extension start.html README.md
           sha256sum "oblachko-$version.zip" > SHA256SUMS.txt
@@ -34,3 +35,9 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$TAG" oblachko-*.zip SHA256SUMS.txt \
             --verify-tag --title "Облачко $TAG" --notes-file CHANGES.txt
+          # A public, CORS-enabled fallback for offices sharing GitHub's API quota.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/stable" --silent 2>/dev/null; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/stable" -f sha="$GITHUB_SHA" --silent
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/stable -f sha="$GITHUB_SHA" --silent
+          fi

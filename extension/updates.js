@@ -27,8 +27,11 @@ $('check').onclick = async ()=>{
   $('check').disabled = true;
   $('status').textContent = 'Проверяю…';
   try {
-    await chrome.runtime.sendMessage({op:'checkRelease'});
+    const result = await chrome.runtime.sendMessage({op:'checkRelease'});
+    if(result?.error) throw Error(result.error);
     await render();
+  } catch(e) {
+    $('status').textContent = 'Проверка не удалась. '+e.message;
   } finally { $('check').disabled = false; }
 };
 render();

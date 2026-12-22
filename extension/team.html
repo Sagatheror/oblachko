@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Облачко · Общая память</title>
+<link rel="stylesheet" href="demo.css">
+<style>
+ main{width:min(680px,94%);margin:auto;padding-bottom:50px}
+ h2{margin:0 0 8px;font-size:19px}
+ button{background:#e2f4ef;color:#11675f;margin:6px 6px 6px 0}
+ button:disabled{opacity:.6;cursor:wait}
+ button.primary{background:#12675f;color:white}
+ #notice{position:sticky;bottom:15px;background:#fff2db;color:#734019;padding:12px;border-radius:12px;box-shadow:0 3px 20px #0001}
+ .box{display:flex;align-items:flex-start;gap:8px;font-size:15px}
+ .box input{margin-top:5px}
+  code{user-select:all;overflow-wrap:anywhere}
+  #status,#activity{font-size:15px;margin-bottom:8px}
+  #people div,#list label{overflow-wrap:anywhere}
+  #people button{padding:6px;margin-left:12px}
+  #list label{margin:8px 0}
+  #list input{flex:none}
+  #notice:empty,[hidden]{display:none!important}
+  @media(max-width:540px){label{grid-template-columns:1fr;gap:4px}section{padding:16px}}
+</style>
+<main>
+ <header><span>☁</span> Облачко <small>Общая память</small></header>
+  <h1>Настройки команды</h1>
+  <section id="login">
+    <h2>Вход в «Облачко»</h2>
+    <p>Войди или создай учётную запись. Для первого подключения передай владельцу свой код. Пароль остаётся у тебя.</p>
+    <label>Почта<input type="email" id="email" autocomplete="username"></label>
+    <label>Пароль<input type="password" id="password" autocomplete="current-password" placeholder="От 6 символов"></label>
+    <button id="enter" class="primary">Войти</button>
+    <button id="register">Создать учётную запись</button>
+  </section>
+  <section id="profile" hidden>
+    <h2 id="who"></h2>
+    <p>Твой код: <code id="uid"></code></p>
+    <p id="waiting">Передай код владельцу. Когда он выдаст доступ, нажми «Обновить память».</p>
+    <h2 id="summary">Загружаю сведения…</h2>
+    <p id="status" role="status"></p>
+    <button id="refresh" class="primary">Обновить память</button>
+    <button id="logout">Выйти</button>
+  </section>
+  <section id="templates" hidden>
+    <h2>Подключить готовые сайты</h2>
+    <p>Выбери сайты и разреши доступ в браузере. Поля, кнопка сохранения и подсказки будут готовы после обновления вкладок. Личная история сохранится.</p>
+    <div id="list"></div>
+    <label class="box"><input type="checkbox" id="contribute" checked>Добавлять новые сохранения в общую историю</label>
+    <aside>При сохранении команда увидит поставщика, наценку, код 1С, группу, время и код сотрудника, даже если сайт отклонит изменения. Без галочки работают только подсказки.</aside>
+    <button id="install" class="primary">Подключить выбранные сайты</button>
+  </section>
+  <section id="sites" hidden>
+    <h2>Рабочий сайт</h2>
+  <p id="empty">Сначала выбери поля через значок облачка на странице товара.</p>
+  <div id="form" hidden>
+   <label>Сайт<select id="site"></select></label>
+   <label>Подсказки<select id="mode">
+    <option value="original">Оригиналы</option>
+    <option value="copy">Копии</option>
+    <option value="">Только локальные</option>
+   </select></label>
+    <p>Копии сверяются с общими оригиналами по коду 1С. Изменения коллег загружаются каждые 5 минут. Без сети работают загруженные подсказки.</p>
+   <p id="activity"></p>
+    <label class="box"><input type="checkbox" id="write">Добавлять новые сохранения в общую историю</label>
+   <button id="apply" class="primary">Применить для сайта</button>
+   <button id="discard" hidden>Удалить неотправленные записи</button>
+    <div id="publishBox" hidden>
+      <h2>Шаблон для сотрудников</h2>
+      <p>В Firebase попадут адрес сайта, путь формы, обозначения полей и кнопки, группа и адрес источника. Прежнюю историю можно добавить один раз до начала общей записи.</p>
+      <label id="seedBox" class="box"><input type="checkbox" id="seed">Добавить прежнюю историю поставщиков, наценок и кодов 1С</label>
+      <button id="publish" class="primary">Сохранить шаблон для команды</button>
+    </div>
+  </div>
+ </section>
+  <section id="owner" hidden>
+    <h2>Доступ сотрудников</h2>
+    <p>Проверь код лично. Сотрудник сможет читать общие данные и добавлять свои записи.</p>
+    <label>Имя<input id="name" maxlength="100"></label>
+    <label>Код сотрудника<input id="member" spellcheck="false" autocomplete="off"></label>
+    <button id="allow">Выдать доступ</button>
+    <div id="people"></div>
+ </section>
+ <p id="notice" role="alert"></p>
+</main>
+<script src="core.js"></script>
+<script src="memory.js"></script>
+<script src="team.js"></script>
+</html>

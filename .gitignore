@@ -14,4 +14,6 @@
 !/start.html
 !/core.test.cjs
 !/updates.test.cjs
+!/team.test.cjs
+!/database.rules.json
 !/test.cjs

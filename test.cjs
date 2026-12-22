@@ -8,6 +8,39 @@ fs.cpSync(path.join(__dirname,'extension'),dir,{recursive:true});
 const manifest = require(path.join(dir,'manifest.json'));
 manifest.host_permissions = ['https://a.example/*','https://b.example/*'];
 fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
+// Exercise the real service worker, storage, permissions and UI against a
+// temporary in-memory Firebase endpoint. Never send test cards to production.
+function fakeFirebase() {
+  const live=globalThis.fetch;
+  const accounts={},members={},team={entries:{},templates:{}};
+  globalThis.fetch=async (url,options={})=>{
+    const u=new URL(url);
+    if(u.hostname==='identitytoolkit.googleapis.com') {
+      const {email}=JSON.parse(options.body),uid=email.split('@')[0];
+      accounts[uid]=true;
+      return Response.json({localId:uid,idToken:uid,email,refreshToken:'test',expiresIn:3600});
+    }
+    if(!u.hostname.endsWith('.firebasedatabase.app')) return live(url,options);
+    const uid=u.searchParams.get('auth'),owner=uid==='owner',path=u.pathname;
+    if(!accounts[uid] || (!owner && (!members[uid] || path==='/members.json'))) {
+      return new Response(null,{status:401});
+    }
+    if(options.method==='PATCH') {
+      const changes=JSON.parse(options.body);
+      if(path==='/members.json') Object.assign(members,changes);
+      else for(const [k,v] of Object.entries(changes)) {
+        const [field,id]=k.split('/');
+        if(field==='revision') team.revision=v;
+        else if(v===null) delete team[field][id];
+        else team[field][id]=v;
+      }
+      return new Response(null,{status:204});
+    }
+    return Response.json(path==='/members.json'?members:path==='/team/revision.json'?team.revision:team);
+  };
+}
+const workerPath=path.join(dir,'worker.js');
+fs.writeFileSync(workerPath,`(${fakeFirebase})();\n`+fs.readFileSync(workerPath,'utf8'));
 const exe = process.argv.includes('--edge') ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : 'C:\\Program Files\\Yandex\\YandexBrowser\\Application\\browser.exe';
 async function run(){
   const ctx = await chromium.launchPersistentContext(profile, {
@@ -73,7 +106,7 @@ async function exercise(ctx,popup) {
     await p.goto(origin+'/edit/123');
     await popup.evaluate(async origin=>{
       const tab = (await chrome.tabs.query({})).find(t=>t.url?.startsWith(origin));
-      await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','page.js']});
+      await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','page.js']});
       await chrome.tabs.sendMessage(tab.id,{op:'pick'});
     },origin);
     for (const selector of ['select','input[name=markup]','input[name=code]','button']) {
@@ -111,8 +144,65 @@ async function exercise(ctx,popup) {
   await until(async()=> !(await text(b)).includes('Копия отличается'));
   await popup.locator('#check').click();
   await until(async()=>await popup.locator('#check').isEnabled());
+  assert.equal(await popup.locator('#error').textContent(),'');
   const live = await popup.evaluate(async()=> (await chrome.storage.local.get('release')).release);
   console.log('Live check:',live);
+  const team=await ctx.newPage();
+  team.setDefaultTimeout(5000);
+  team.on('dialog',d=>d.accept());
+  await team.goto(popup.url().replace('popup.html','team.html'));
+  async function login(name) {
+    await team.fill('#email',name+'@example.com');
+    await team.fill('#password','example-only');
+    await team.click('#enter');
+    await team.waitForSelector('#profile:visible');
+  }
+  await popup.evaluate(async()=>{
+    const k='site:https://a.example',data=(await chrome.storage.local.get(k))[k];
+    for(let i=0;i<10;i++) MarkupMemory.record(data,'Авиатор',30,'00127');
+    await chrome.storage.local.set({[k]:data});
+  });
+  await login('owner');
+  await team.waitForSelector('#owner:visible');
+  await team.fill('#name','Тест');
+  await team.fill('#member','employee');
+  await team.click('#allow');
+  await team.waitForSelector('#people button');
+  for(const origin of [originA,originB]) {
+    await team.selectOption('#site',origin);
+    await until(async()=>await team.inputValue('#mode')===(origin===originA?'original':'copy'));
+    await team.check('#seed');
+    await team.click('#publish');
+    await until(async()=>await team.locator('#publish').isEnabled());
+    assert.equal(await team.textContent('#notice'),'Шаблон сохранён.');
+  }
+  await team.click('#logout');
+  await team.waitForSelector('#login:visible');
+  await popup.evaluate(async()=>{
+    await chrome.storage.local.remove(['site:https://a.example','site:https://b.example']);
+    await chrome.scripting.unregisterContentScripts();
+  });
+  await login('employee');
+  await team.waitForSelector('#install:visible');
+  assert(await team.locator('#owner').isHidden());
+  await team.click('#install');
+  await until(async()=>!!(await store(originA))?.config);
+  assert.equal((await store(originA)).rows.length,0);
+  assert.equal((await store(originB)).source,originA);
+  await a.reload();
+  await b.reload();
+  await a.locator('[name=markup]').fill('25');
+  await until(async()=>(await text(a)).includes('Проверь наценку'));
+  assert((await text(a)).includes('Общая статистика'));
+  await b.locator('[name=markup]').fill('25');
+  await until(async()=>(await text(b)).includes('Копия отличается'));
+  await b.locator('#submit').click();
+  await until(async()=>await popup.evaluate(async()=>(await chrome.storage.local.get('sharedEntries')).sharedEntries.length===1));
+  assert.equal((await store(originB)).outbox.length,0);
+  await team.click('#refresh');
+  await until(async()=>await team.locator('#refresh').isEnabled());
+  assert.equal((await store(originB)).last.value,25);
+  console.log('Shared settings, training and card sync passed');
   const future = '2.10.0';
   await popup.evaluate(version=>chrome.storage.local.set({release:{version,notes:'Проверка',checked:Date.now()}}),future);
   await until(async()=>(await text(b)).includes(future));

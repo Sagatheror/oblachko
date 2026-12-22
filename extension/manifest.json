@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Облачко • Наценка",
-  "description": "Проверка наценки по истории и сравнение копий товаров на разных сайтах по коду 1С. Данные остаются в браузере.",
+  "description": "Проверка наценки и копий по коду 1С. Личная история и общие настройки команды в Firebase.",
   "icons": {"16":"cloud16.png","48":"cloud48.png","128":"cloud128.png"},
-  "version": "1.1.1",
+  "version": "1.2.0",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "action": {
     "default_title": "Облачко • Наценка",
     "default_popup": "popup.html"
   },
+  "options_page": "team.html",
   "background": { "service_worker": "worker.js" }
 }
