@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/.github/
+!/.github/workflows/
+!/.github/workflows/release.yml
+!/extension/
+!/extension/*.js
+!/extension/*.html
+!/extension/*.css
+!/extension/manifest.json
+!/extension/cloud*.png
+!/README.md
+!/CHANGES.txt
+!/start.html
+!/core.test.cjs
+!/updates.test.cjs
+!/test.cjs

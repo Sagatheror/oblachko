@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Облачко · Обновления</title>
+<link rel="stylesheet" href="demo.css">
+<style>
+ main{margin:auto;max-width:94vw} #notes{white-space:pre-line;overflow-wrap:anywhere}
+ button{background:#e2f4ef;color:#11675f;margin:6px 0}
+ #install{background:#12675f;color:white} a{color:#10665e} [hidden]{display:none}
+</style>
+<main>
+  <header><span>☁</span> Облачко <small id="current"></small></header>
+  <h1 id="title">Обновления</h1>
+  <p id="status" role="status"></p>
+  <section>
+    <b id="heading"></b>
+    <p id="notes"></p>
+    <p><a id="link" target="_blank" rel="noopener noreferrer">Открыть выпуски на GitHub ↗</a></p>
+    <aside id="help" hidden></aside>
+    <button id="install" hidden>Обновить и перезапустить расширение</button>
+    <button id="check">Проверить ещё раз</button>
+  </section>
+  <p>Проверка идёт через GitHub Releases. История, коды и настройки остаются в профиле. Удалять расширение не нужно. После перезапуска обнови рабочие вкладки.</p>
+</main>
+<script src="releases.js"></script>
+<script src="updates.js"></script>
+</html>

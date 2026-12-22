@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Облачко</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px;width:345px;background:#f4f7fb;color:#192f47;font:14px/1.45 "Segoe UI",sans-serif}
+  header{display:flex;align-items:center;gap:10px;font-weight:700;font-size:21px}
+  header b{color:#fff;background:#12675f;border-radius:14px;width:38px;line-height:38px;text-align:center}
+  p{color:#4b6176;margin:10px 0}
+  section{padding:14px;background:white;border-radius:17px;margin:14px 0;overflow-wrap:anywhere}
+  button{font:600 14px "Segoe UI";cursor:pointer;color:#115e59;background:#e1f3ef;border:0;border-radius:10px;padding:10px;width:100%;margin:4px 0}
+  button:hover{filter:brightness(.94)}
+  #setup{background:#12675f;color:white}
+  #release{background:#fff0d9;color:#904013}
+  #version{margin:8px 0}
+  #error{color:#a53627}
+  #clear,#stop{font-size:13px;color:#8a4646;background:transparent}
+  small{display:block;color:#567084;font-size:12px}
+  #rows{max-height:140px;overflow:auto}
+  #rows div{border-top:1px solid #eee;padding:6px 0}
+  select{width:100%;margin:6px 0;border:1px solid #abc8c4;border-radius:8px;padding:8px;color:#152f43;background:white}
+</style>
+<header><b>☁</b>Облачко</header>
+<small id="version"></small>
+<button id="release" hidden></button>
+<button id="check">Проверить обновления</button>
+<section>
+  <strong id="site"></strong>
+  <p id="info">Открой карточку товара на сайте.</p>
+  <button id="setup" hidden>Выбрать поля и кнопку</button>
+  <div id="pair" hidden>
+    <label for="source">Сверять по коду 1С с оригиналами:</label>
+    <select id="source"><option value="">Не сверять с другим доменом</option></select>
+    <small>Выбери источник на сайте копий. Сохранение копии не изменит оригинал.</small>
+  </div>
+  <button id="stop" hidden>Отключить на этом сайте</button>
+  <div id="error" role="alert"></div>
+</section>
+<section id="history" hidden>
+  <strong>История сайта</strong>
+  <p id="last"></p>
+  <button id="undo">Отменить последнюю запись</button>
+  <div id="rows"></div>
+  <button id="clear">Очистить историю сайта</button>
+</section>
+<button id="demo">Открыть пример с «Авиатором»</button>
+<small>Только в этом профиле браузера. Подсказки после 10 записей, если одно значение встречается хотя бы в 85 % случаев.</small>
+<script src="core.js"></script>
+<script src="releases.js"></script>
+<script src="popup.js"></script>
+</html>

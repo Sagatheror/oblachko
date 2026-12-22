@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Облачко · Пример без интернета</title>
+<link rel="stylesheet" href="demo.css">
+<main>
+  <header><span>☁</span> Облачко <small>Пример · без интернета</small></header>
+  <h1>Проверка карточки</h1>
+  <p>Попробуй изменить значения. Здесь вымышленные товары, пример сбрасывается при обновлении страницы.</p>
+  <section>
+    <nav>
+      <button id="copy" aria-pressed="true">Копия на другом сайте</button>
+      <button id="usual" aria-pressed="false">Привычная наценка</button>
+    </nav>
+    <aside id="explain">У оригинала с кодом <b>00127</b> поставщик <b>Авиатор</b> и наценка <b>30 %</b>. В копии изменились оба поля. Попробуй их исправить.</aside>
+    <label>Код 1С<input id="code" value="00127"></label>
+    <label>Поставщик<select id="supplier">
+      <option value="">Не выбран</option>
+      <option>Авиатор</option>
+      <option selected>Восток</option>
+    </select></label>
+    <label>Наценка, %<input id="markup" value="25" inputmode="decimal"></label>
+    <footer><button id="save">Сохранить пример</button><button id="reset">Сбросить</button></footer>
+    <p id="status" role="status">Рабочие данные не затрагиваются.</p>
+  </section>
+  <p>Перетаскивай облачко за заголовок. Нажми на свёрнутое облачко, чтобы посмотреть детали.</p>
+</main>
+<script src="core.js"></script>
+<script src="page.js"></script>
+<script src="demo.js"></script>
+</html>
