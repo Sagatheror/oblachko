@@ -9,6 +9,17 @@ assert.equal(M.stats(Array(9).fill(30),25).warn,false);
 assert.equal(M.stats(Array(10).fill(30),25).warn,true);
 assert.equal(M.stats([...Array(17).fill(30),25,25,25],25).warn,true);
 assert.equal(M.stats([...Array(16).fill(30),25,25,25,25],25).warn,false);
+const checked={name:'Пример',value:30,code:'001',stat:M.stats(Array(10).fill(30),30)};
+assert.equal(M.status(checked,false).mood,'ok');
+assert.equal(M.status(checked,true).badge,'?');
+assert.equal(M.status({...checked,stat:M.stats([30])},false).badge,'1 / 10');
+assert.equal(M.status({...checked,stat:M.stats([30]),diff:{supplier:false,markup:false}},true).mood,'ok');
+assert.equal(M.status({...checked,stat:M.stats(Array(10).fill(30),25)},false).mood,'warn');
+assert.equal(M.status({...checked,stat:M.stats([30,31,32,33,34,35,36,37,38,39])},false).mood,'learn');
+for(const problem of [{value:null},{name:''},{code:''},{diff:{supplier:true}},{diff:{markup:true}}]) {
+  assert.equal(M.status({...checked,...problem},true).mood,'warn');
+}
+assert.equal(M.status(checked,false,'Ошибка записи').mood,'warn');
 const a = {rows:[]}, b={rows:[]};
 M.record(a,'Авиатор',30,'00127');
 M.record(b,'Восток',25,'00127');

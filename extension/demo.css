@@ -13,7 +13,7 @@ input:focus,select:focus{outline:2px solid #259b88}
 button{cursor:pointer;font:600 14px "Segoe UI";color:#466075;background:transparent;padding:12px;border:0;border-radius:10px}
 button:hover{background:#edf5f5}
 nav,footer{display:flex;gap:5px}
-nav{background:#eff4f7;border-radius:14px;padding:4px}
+nav{background:#eff4f7;border-radius:14px;padding:4px;flex-wrap:wrap}
 nav button{flex:1}
 button[aria-pressed=true]{background:white;box-shadow:0 2px 6px #14324a18;color:#135f57}
 aside{font-size:15px;background:#eff9f6;color:#255a56;padding:16px;margin:18px 0;border-radius:13px}

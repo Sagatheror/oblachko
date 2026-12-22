@@ -48,22 +48,22 @@
     return n;
   }
   const css = `
-    :host{all:initial;position:fixed!important;z-index:2147483647!important;right:22px;bottom:22px;display:block;color-scheme:light}
+    :host{all:initial;position:fixed!important;z-index:2147483647!important;right:22px;bottom:22px;display:block;width:min(100px,80vw);color-scheme:light}
     *{box-sizing:border-box}
     [hidden]{display:none!important}
     .card{color:#152f43;background:#fff;border:1px solid #dfe9eb;box-shadow:0 12px 40px #0e33442b,0 2px 6px #0e334411;
       border-radius:21px;padding:15px;width:min(308px,95vw);max-height:94vh;overflow:auto;
       font:14px/1.45 "Segoe UI",sans-serif;animation:show .18s ease-out;overflow-wrap:anywhere}
     @keyframes show{from{transform:translateY(7px);opacity:.2}}
-    .bar,.row,.pill{display:flex;align-items:center;gap:8px}
-    .bar,.pill{cursor:grab;user-select:none;touch-action:none;font-weight:650}
-    .logo{color:#fff;background:#12675f;border-radius:12px;width:32px;line-height:32px;font-size:19px;text-align:center;flex:none}
+    .floating{position:absolute;z-index:2}
+    .bar,.row{display:flex;align-items:center;gap:8px}
+    .bar,.cloud{cursor:grab;user-select:none;touch-action:none;font-weight:650}
     .heading{flex:1}
     .note{font-size:13px;color:#526b7a;margin-top:10px}
     .values{display:flex;gap:10px;padding:10px 0 0}
     .values div{flex:1;padding:9px 12px;border-radius:12px;background:#eef7f5;font-size:12px;color:#365f5a}
     strong{display:block;font-size:21px;letter-spacing:-.4px}
-    .warn .logo,.warn.pill .logo{background:#c75410}
+    .warn .heading{color:#ac4c09}
     .warn .values div:first-child{background:#fff1df;color:#943c12}
     .diff{background:#fff4e6;padding:10px 12px;border-radius:12px;margin-top:8px;color:#7e3917}
     .diff small{display:block;color:#805535;margin-top:4px}
@@ -74,10 +74,38 @@
     .row{margin-top:13px}
     .primary{background:#12675f;color:white;flex:1}
     .icon{font-size:17px;width:30px;padding:3px;background:#eff4f6;color:#415866}
-    .pill{padding:7px 14px 7px 7px;width:auto;max-width:95vw;font-size:13px;border-radius:25px}
-    .screen{position:fixed;inset:0;cursor:crosshair;z-index:-1}
+    .cloud{display:block;position:relative;width:100%;padding:0;aspect-ratio:10/7;border-radius:46%;background:transparent;cursor:grab;touch-action:none}
+    .cloud:hover{filter:none}
+    .cloud:focus-visible{outline:2px solid #2275df;outline-offset:3px}
+    .model{position:relative;display:block;width:100%;aspect-ratio:10/7;pointer-events:none;
+      filter:drop-shadow(0 6px 6px #315bae47);transition:transform .32s ease-out;animation:bob 4.7s ease-in-out infinite}
+    .model img,.face{position:absolute;inset:0;width:100%;height:100%;display:block}
+    .face{transition:translate .18s ease-out}
+    .cloud:hover .model{transform:scale(1.055) rotate(-2deg)}
+    .grab,.grab .bar{cursor:grabbing}
+    .cloud.grab .model{animation-play-state:paused;transform:scale(1.07) rotate(var(--angle,0deg));transition:transform .12s}
+    .eye,.blush,.mouth{position:absolute;display:block;border-radius:50%}
+    .eye{top:47%;width:7.6%;height:14%;background:radial-gradient(ellipse at 34% 23%,white 0 11%,transparent 16%),
+      radial-gradient(ellipse at 68% 71%,#bbdcff 0 5%,transparent 10%),radial-gradient(ellipse at 55% 78%,#36598b,#172b4e 42%,#0f203f 65%,#49648d);
+      box-shadow:0 1px 2px #1a408834;animation:blink 5.7s infinite}
+    .eye.left{left:31%}.eye.right{right:31%}
+    .blush{top:58%;width:15%;height:11%;background:radial-gradient(ellipse,#ff94accc,#ffadc297 33%,#ffb1c200 72%)}
+    .blush.left{left:20%}.blush.right{right:20%}
+    .mouth{left:44%;top:58%;width:12%;height:10%;border:2px solid #1d3456;border-top:none;border-radius:0 0 15px 15px}
+    .model.warn .mouth{transform:rotate(180deg);top:59%}
+    .model.warn img{filter:sepia(.46) saturate(1.9) hue-rotate(-19deg)}
+    .model.learn .mouth{left:47%;width:6%;border-radius:50%;background:#21395e}
+    .flag,.upgrade{position:absolute;color:white;border-radius:20px;box-shadow:0 2px 6px #44329733;font:700 12px/20px "Segoe UI",sans-serif;white-space:nowrap}
+    .flag{top:3%;right:0;background:linear-gradient(155deg,#9988f9,#6554ce 74%);padding:0 7px}
+    .model.warn .flag{background:linear-gradient(155deg,#ffc14a,#f27617 74%);padding:0;width:23px;font-size:17px;line-height:23px}
+    .upgrade{bottom:-9px;left:50%;transform:translateX(-50%);padding:0 8px;background:#12675f}
+    .bar .model{width:53px;filter:drop-shadow(0 2px 3px #315bae36);animation:none}
+    .bar .mouth{border-width:1px}
+    @keyframes bob{0%,100%{translate:0 3%}50%{translate:0 -3%}}
+    @keyframes blink{0%,40%,43%,89%,92%,100%{scale:1 1}41.5%,90.5%{scale:1.08 .08}}
+    .screen{position:fixed;inset:0;cursor:crosshair;z-index:1}
     .mark{position:fixed;outline:3px solid #0d9986;border-radius:4px;background:#0d998620;pointer-events:none}
-    @media(prefers-reduced-motion:reduce){.card{animation:none}}`;
+    @media(prefers-reduced-motion:reduce){.card,.model,.eye{animation:none}.model,.face{transition:none}}`;
   const host = document.createElement('div');
   const root = host.attachShadow({mode:'closed'});
   const sheet = new CSSStyleSheet();
@@ -86,37 +114,118 @@
   const screen = node('div',root,null,'screen');
   const mark = node('div',screen,null,'mark');
   screen.hidden = true;
-  const card = node('div',root,null,'card');
+  const imageURL=demo ? new URL('cloud3d.png',location.href).href : chrome.runtime.getURL('cloud3d.png');
+  function model(parent) {
+    const shape=node('span',parent,null,'model');
+    shape.setAttribute('aria-hidden','true');
+    const image=node('img',shape);
+    image.alt='';
+    image.src=imageURL;
+    const face=node('span',shape,null,'face');
+    for (const part of ['blush left','blush right','eye left','eye right','mouth']) node('i',face,null,part);
+    return shape;
+  }
+  const cloud=node('button',root,null,'cloud');
+  cloud.type='button';
+  const shape=model(cloud);
+  const flag=node('span',shape,null,'flag');
+  const upgrade=node('span',cloud,null,'upgrade');
+  const card = node('div',root,null,'card floating');
+  card.id='details';
+  cloud.setAttribute('aria-controls',card.id);
   card.setAttribute('aria-live','polite');
   let data, source, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release, team;
 
-  function clamp() {
-    if (!host.isConnected || !host.style.left) return;
-    const rect = host.getBoundingClientRect();
-    host.style.left = Math.max(0, Math.min(rect.left, innerWidth-rect.width-4)) + 'px';
-    host.style.top = Math.max(0, Math.min(rect.top, innerHeight-rect.height-4)) + 'px';
+  const limit=(v,min,max)=>Math.max(min,Math.min(v,max));
+  function move(left,top) {
+    Object.assign(host.style,{right:'auto',bottom:'auto',
+      left:limit(left,5,innerWidth-host.offsetWidth-5)+'px',
+      top:limit(top,5,innerHeight-host.offsetHeight-15)+'px'});
   }
-  function movable(bar, onTap) {
+  function clamp() {
+    if (!host.isConnected) return;
+    if(host.style.left) move(host.offsetLeft,host.offsetTop);
+    if(card.hidden) return;
+    const r=host.getBoundingClientRect(), w=card.offsetWidth;
+    const gap=14;
+    const above=r.top-gap-5,below=innerHeight-r.bottom-gap-5;
+    const side=Math.max(r.left,innerWidth-r.right)>w+gap+5;
+    card.style.maxHeight=side?'94vh':Math.max(90,Math.max(above,below))+'px';
+    const h=card.offsetHeight;
+    let left=r.left+(r.width-w)/2,top=r.top-h-gap;
+    if(top<5) {
+      if(r.bottom+h+gap+5<=innerHeight) top=r.bottom+gap;
+      else if(side) {
+        left=r.left>w+gap+5 ? r.left-w-gap : r.right+gap;
+        top=r.top+(r.height-h)/2;
+      } else top=r.bottom+gap;
+    }
+    card.style.left=limit(left,5,innerWidth-w-5)-r.left+'px';
+    card.style.top=limit(top,5,innerHeight-h-5)-r.top+'px';
+  }
+  function movable(bar) {
     bar.onpointerdown = e => {
-      if (e.target.closest('button') && e.target.closest('button') !== bar) return;
+      if (!e.isPrimary || e.button!==0 || drag || (e.target.closest('button') && e.target.closest('button') !== bar)) return;
       const r = host.getBoundingClientRect();
-      drag = {x:e.clientX, y:e.clientY, left:r.left, top:r.top, moved:false};
+      drag = {id:e.pointerId,x:e.clientX, y:e.clientY, left:r.left, top:r.top, last:e.clientX,moved:false};
       bar.setPointerCapture(e.pointerId);
     };
     bar.onpointermove = e => {
-      if (!drag) return;
+      if (drag?.id!==e.pointerId) return;
       const dx = e.clientX-drag.x, dy = e.clientY-drag.y;
       if (!drag.moved && Math.abs(dx)+Math.abs(dy)<5) return;
       drag.moved = true;
-      Object.assign(host.style,{right:'auto', bottom:'auto', left:drag.left+dx+'px', top:drag.top+dy+'px'});
+      cloud.classList.add('grab');
+      cloud.style.setProperty('--angle',limit((e.clientX-drag.last)*.65,-9,9)+'deg');
+      drag.last=e.clientX;
+      move(drag.left+dx,drag.top+dy);
       clamp();
     };
-    bar.onpointerup = () => {
-      const tap = drag && !drag.moved;
+    bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = e => {
+      if(drag?.id!==e.pointerId) return;
+      const moved=drag.moved;
       drag = null;
-      if (tap && onTap) onTap();
+      cloud.classList.remove('grab');
+      if(moved && bar===cloud) suppressClick=true;
     };
-    bar.onpointercancel = () => drag = null;
+  }
+  let suppressClick=false;
+  movable(cloud);
+  cloud.addEventListener('pointerdown',()=>{suppressClick=false;});
+  cloud.onclick=e=>{
+    if(picking || (suppressClick && e.detail)) return;
+    if(!card.hidden) return minimize();
+    opened=true;
+    update();
+  };
+  cloud.onkeydown=e=>{
+    if(e.key==='Escape' && !card.hidden) return minimize();
+    const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if(!delta) return;
+    e.preventDefault();
+    const r=host.getBoundingClientRect();
+    move(r.left+delta[0]*22,r.top+delta[1]*22);
+    clamp();
+  };
+  let activePair;
+  function minimize() {
+    dismissed=activePair;
+    opened=false;
+    error='';
+    update(true);
+  }
+  function paint({mood,badge,title},expanded) {
+    shape.className='model '+mood;
+    flag.hidden=!badge;
+    flag.textContent=badge;
+    upgrade.hidden=!release || expanded;
+    upgrade.textContent=release?'↑ '+release.version:'';
+    cloud.disabled=!!picking;
+    cloud.setAttribute('aria-expanded',String(expanded));
+    cloud.title=[title,mood==='learn' && badge.includes('/')?badge:'',pip?'В окне':'',
+      release?'Обновление '+release.version:'',expanded?'Свернуть':'Показать подробности'].filter(Boolean).join(' · ');
+    cloud.setAttribute('aria-label','Облачко: '+cloud.title);
+    card.hidden=!expanded;
   }
   function button(parent, text, fn, cls) {
     const b = node('button',parent,text,cls);
@@ -126,7 +235,7 @@
   }
   function header(container, title) {
     const bar = node('div',container,null,'bar');
-    node('span',bar,'☁','logo');
+    if(container!==card) model(bar).className=shape.className;
     node('span',bar,title,'heading');
     if (container === card) movable(bar);
     return bar;
@@ -134,7 +243,7 @@
   function show() {
     if (!host.isConnected) document.documentElement.append(host);
     card.replaceChildren();
-    card.className = 'card';
+    card.className = 'card floating';
     requestAnimationFrame(clamp);
   }
   function focusField(field) {
@@ -171,7 +280,8 @@
       if(data.team?.write) info.push(data.outbox?.length ? `В очереди: ${data.outbox.length}` : 'Запись в Firebase');
       node('div',parent,info.join(' · '),'note');
     }
-    if(state.sharedCard) node('div',parent,`Код 1С ${code}: совпадает с общим оригиналом.`,'note');
+    if(code && !M.codeId(code)) node('div',parent,'Код 1С длиннее 100 символов. Сверка недоступна.','note');
+    else if(state.sharedCard) node('div',parent,`Код 1С ${code}: совпадает с общим оригиналом.`,'note');
     else if (data.source) node('div',parent,!source?.config ? 'Источник отключён.' :
       !M.codeId(code) ? 'Нет кода 1С для сверки.' : diff ? `Код 1С ${code}: совпадает с оригиналом.` : `Код 1С ${code}: оригинал ещё не сохранён.`,'note');
     else if (!demo) node('div',parent,!M.codeId(code) ? 'Код 1С пуст. Будет записана только наценка.' :
@@ -203,7 +313,7 @@
     const sharedStats = !!shared && (shared.length>=10 || shared.length>=local.length);
     const list = sharedStats ? shared : local;
     const sharedCard = group==='copy' && M.compare(team.original,code,name,value);
-    const diff = sharedCard || (source?.config ? M.compare(source,code,name,value) : null);
+    const diff = sharedCard || (data.source && source?.config ? M.compare(source,code,name,value) : null);
     return {name, value, stat:M.stats(list,value), save, code, diff, sharedStats, sharedCard:!!sharedCard};
   }
   function update(force=false) {
@@ -217,15 +327,21 @@
     }
     const {name, value, stat, diff, code} = state;
     const mismatch = diff?.supplier || diff?.markup;
-    const pair = JSON.stringify([M.key(name),value,code,diff,data.source,!!source?.config]);
+    const isCopy=!!data.source || data.team?.group==='copy';
+    const status=M.status(state,isCopy,error);
+    const pair = JSON.stringify([M.key(name),value,code,diff,data.source,!!source?.config,stat.warn]);
+    activePair=pair;
     if (dismissed !== pair) dismissed = null;
-    const warn = (stat.warn || mismatch) && dismissed !== pair;
-    const signature = JSON.stringify([pair,stat,opened,warn,error,!!pip,release?.version,
+    const warn = status.mood==='warn';
+    const expanded=opened || !!error || (!pip && dismissed!==pair &&
+      !!(stat.warn || mismatch || (isCopy && !M.codeId(code))));
+    const signature = JSON.stringify([pair,stat,expanded,warn,error,!!pip,release?.version,
       state.sharedStats,state.sharedCard,data.team,data.outbox?.length]);
     if (!force && previous === signature && host.isConnected) return;
     previous = signature;
     show();
-    const title = warn ? mismatch ? 'Копия отличается' : 'Проверь наценку' : 'Облачко';
+    const {title}=status;
+    paint(status,expanded);
     if (pip) {
       const body = pip.document.body;
       body.replaceChildren();
@@ -233,31 +349,9 @@
       header(box,title);
       values(box,state);
     }
-    if (!opened && (!warn || pip) && !error && (M.codeId(code) || (!data.source && data.team?.group!=='copy') || dismissed === pair)) {
-      card.className = 'card pill' + (warn?' warn':'');
-      node('span',card,'☁','logo');
-      node('span',card,pip ? 'В окне' : diff && !mismatch ? 'Копия совпадает' : stat.total<10 ? `${stat.total} / 10` : 'Наценка');
-      if (release) node('span',card,'↑ '+release.version);
-      const expand = () => {opened = true; update();};
-      movable(card,expand);
-      card.tabIndex = 0;
-      card.setAttribute('role','button');
-      card.setAttribute('aria-label','Облачко: показать наценку');
-      card.onkeydown = e => { if (['Enter',' '].includes(e.key)) {e.preventDefault();expand();} };
-      return;
-    }
-    card.removeAttribute('role');
-    card.removeAttribute('aria-label');
-    card.removeAttribute('tabindex');
-    card.onkeydown = null;
+    if(!expanded) return;
     if (warn) card.classList.add('warn');
     const bar = header(card,title);
-    function minimize() {
-      dismissed = pair;
-      opened = false;
-      error = '';
-      update();
-    }
     if (window.documentPictureInPicture && !pip) {
       button(bar,'↗',floatCard,'icon').title = 'В отдельном окне поверх программ';
     }
@@ -265,7 +359,10 @@
     values(card,state);
     if (warn) {
       const row = node('div',card,null,'row');
-      if (!mismatch) button(row,'К полю',() => focusField('markup'),'primary');
+      if (!mismatch && !error) {
+        const field=!name || name.length>150?'supplier':value==null || stat.warn?'markup':'code';
+        button(row,'К полю',() => focusField(field),'primary');
+      }
       button(row,'Оставить',minimize);
     }
     if (release) {
@@ -299,7 +396,7 @@
   }
   function step(reason) {
     show();
-    card.onkeydown = null;
+    paint({mood:'learn',title:'Настройка',badge:''},true);
     mark.hidden = true;
     const n = picking.length;
     const names = ['поле «Поставщик»','поле «Наценка»','поле «Код 1С»','кнопку сохранения'];
@@ -353,6 +450,23 @@
     }).catch(e => {error = 'Запись не добавлена. ' + e.message;update();});
   }
   function start() {
+    const face=shape.querySelector('.face');
+    const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame=0,px,py;
+    function look(e) {
+      if(!host.isConnected || drag || picking || e.pointerType!=='mouse' || motion.matches) return;
+      px=e.clientX;
+      py=e.clientY;
+      if(frame) return;
+      frame=requestAnimationFrame(()=>{
+        frame=0;
+        const r=cloud.getBoundingClientRect();
+        const x=limit((px-r.left-r.width/2)/165,-1.7,1.7);
+        const y=limit((py-r.top-r.height/2)/210,-1.1,1.1);
+        face.style.translate=`${x}% ${y}%`;
+      });
+    }
+    window.addEventListener('pointermove',look,{passive:true});
     window.addEventListener('resize',clamp);
     window.addEventListener('click',saveClick,true);
     window.addEventListener('input',e => {
@@ -367,8 +481,11 @@
       if (!demo && !chrome.runtime?.id) {
         clearInterval(poll);
         data = null;
+        drag = null;
         cancel();
         window.removeEventListener('click',saveClick,true);
+        window.removeEventListener('pointermove',look);
+        window.removeEventListener('resize',clamp);
       } else if (!timer && (!document.hidden || pip)) update();
     },650);
     update();
@@ -378,6 +495,14 @@
     source = {config:{},rows:[]};
     M.record(source,'Авиатор',30,'00127');
     for (let i=0;i<10;i++) M.record(data,'Авиатор',30);
+    for (let i=0;i<7;i++) M.record(data,'Восток',25);
+    document.addEventListener('example',e=>{
+      data.source=e.detail==='copy'?'https://original.example':'';
+      error='';
+      opened=false;
+      dismissed=null;
+      update(true);
+    });
     start();
   } else {
     chrome.runtime.onMessage.addListener((m,_,reply) => {

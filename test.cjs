@@ -42,6 +42,16 @@ function fakeFirebase() {
 const workerPath=path.join(dir,'worker.js');
 fs.writeFileSync(workerPath,`(${fakeFirebase})();\n`+fs.readFileSync(workerPath,'utf8'));
 const exe = process.argv.includes('--edge') ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : 'C:\\Program Files\\Yandex\\YandexBrowser\\Application\\browser.exe';
+async function position(page) {
+  return page.evaluate(()=>{
+    const r=document.documentElement.lastElementChild.getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width};
+  });
+}
+async function preview(page,name) {
+  if(!process.env.OBL_PREVIEW) return;
+  await page.screenshot({path:path.join(process.env.OBL_PREVIEW,'cloud-'+name+'.png')});
+}
 async function run(){
   const ctx = await chromium.launchPersistentContext(profile, {
     executablePath:exe, headless: !process.env.GUI,
@@ -63,8 +73,20 @@ async function run(){
     async function demoText(){return (await ax.send('Accessibility.getFullAXTree')).nodes.map(n=>n.name?.value).join('\n');}
     assert((await demoText()).includes('Копия отличается'));
     await demo.locator('#usual').click();
-    await demo.waitForFunction(()=>document.documentElement.lastElementChild.offsetHeight>120 && document.documentElement.lastElementChild.offsetHeight<300,null,{timeout:3500});
     assert((await demoText()).includes('Проверь наценку'));
+    const start=await position(demo);
+    assert.equal(start.width,100);
+    await demo.mouse.click(start.x,start.y);
+    assert((await demoText()).includes('Проверь наценку · Показать подробности'));
+    assert(!(await demoText()).includes('Оставить'));
+    await demo.locator('#learn').click();
+    assert((await demoText()).includes('7 / 10'));
+    for(let i=0;i<3;i++) await demo.locator('#save').click();
+    assert((await demoText()).includes('Наценка в норме'));
+    await demo.locator('#copy').click();
+    assert((await demoText()).includes('Копия отличается'));
+    await demo.locator('#ok').click();
+    assert((await demoText()).includes('Наценка в норме'));
     let id;
     if (!ctx.serviceWorkers().some(w=>w.url().endsWith('/worker.js'))) {
       const session = await ctx.browser().newBrowserCDPSession();
@@ -224,9 +246,35 @@ async function exercise(ctx,popup) {
   assert.equal((await store(originB)).source,originA);
   await a.reload();
   await b.reload();
+  await until(async()=>(await text(a)).includes('Наценка в норме'));
+  await until(async()=>(await text(b)).includes('Копия совпадает'));
+  await preview(a,'ok');
+  const origin=await position(a);
+  await a.mouse.move(origin.x,origin.y);
+  await a.mouse.down();
+  await a.mouse.move(origin.x-135,origin.y-80,{steps:8});
+  await a.mouse.up();
+  const moved=await position(a);
+  assert(Math.abs(moved.x-origin.x+135)<2 && Math.abs(moved.y-origin.y+80)<2);
+  assert(!(await text(a)).includes('Общая статистика'));
+  await a.mouse.click(moved.x,moved.y);
+  await until(async()=>(await text(a)).includes('Общая статистика'));
+  await a.mouse.click(moved.x,moved.y);
+  await until(async()=>!(await text(a)).includes('Общая статистика'));
+  await a.locator('select').selectOption({label:'Восток'});
+  await until(async()=>(await text(a)).includes('Обучение'));
+  await preview(a,'learn');
+  await a.locator('select').selectOption({label:'Авиатор'});
   await a.locator('[name=markup]').fill('25');
   await until(async()=>(await text(a)).includes('Проверь наценку'));
   assert((await text(a)).includes('Общая статистика'));
+  await preview(a,'warn');
+  await a.mouse.click(moved.x,moved.y);
+  await until(async()=>(await text(a)).includes('Проверь наценку · Показать подробности'));
+  assert(!(await text(a)).includes('Наценка в норме'));
+  await a.locator('[name=markup]').fill('30');
+  await until(async()=>(await text(a)).includes('Наценка в норме'));
+  console.log('Cloud states, drag, click and warning dismissal passed');
   await b.locator('[name=markup]').fill('25');
   await until(async()=>(await text(b)).includes('Копия отличается'));
   await b.locator('#submit').click();

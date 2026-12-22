@@ -3,9 +3,13 @@
   "name": "Облачко • Наценка",
   "description": "Проверка наценки и копий по коду 1С. Личная история и общие настройки команды в Firebase.",
   "icons": {"16":"cloud16.png","48":"cloud48.png","128":"cloud128.png"},
-  "version": "1.3.0",
+  "version": "1.4.0",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "web_accessible_resources": [{
+    "resources": ["cloud3d.png"],
+    "matches": ["https://*/*", "http://*/*"]
+  }],
   "action": {
     "default_title": "Облачко • Наценка",
     "default_popup": "popup.html"
