@@ -13,10 +13,15 @@ async function checkRelease() {
       credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store',
       redirect:'error', signal:AbortSignal.timeout(12000)
     });
-    if (!response.ok) throw Error('GitHub unavailable');
-    const info = Releases.parse(await response.json());
-    if (!info) throw Error('Incomplete release');
-    Object.assign(release,info);
+    if (response.status===404) {
+      delete release.version;
+      delete release.notes;
+    } else {
+      if (!response.ok) throw Error('GitHub unavailable');
+      const info = Releases.parse(await response.json());
+      if (!info) throw Error('Incomplete release');
+      Object.assign(release,info);
+    }
   } catch {
     release.failed = true; // Keep a previous offer if GitHub is unreachable.
   }

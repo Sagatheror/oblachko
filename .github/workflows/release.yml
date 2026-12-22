@@ -2,6 +2,7 @@ name: Publish extension
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -17,7 +18,10 @@ jobs:
           set -eu
           version="$(node -p "require('./extension/manifest.json').version")"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$GITHUB_REF_NAME" = "v$version"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          echo "TAG=v$version" >> "$GITHUB_ENV"
           node core.test.cjs
           node updates.test.cjs
           for file in extension/*.js; do node --check "$file"; done
@@ -27,5 +31,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" oblachko-*.zip SHA256SUMS.txt \
-            --verify-tag --title "Облачко $GITHUB_REF_NAME" --notes-file CHANGES.txt
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$TAG" oblachko-*.zip SHA256SUMS.txt \
+            --verify-tag --title "Облачко $TAG" --notes-file CHANGES.txt
