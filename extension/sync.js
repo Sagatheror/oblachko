@@ -113,16 +113,29 @@ async function settings(m) {
     catch(e) {if(e.denied) return null; throw e;}
   }
   const id='site:'+m.origin;
-  if(m.op==='publish') {
+  if(m.op==='publish' || m.op==='history') {
     const s=await C.session();
-    const {[id]:data,templates}=await local.get([id,'templates']);
+    const remote=await C.request(s,'team') || {};
+    const {[id]:data}=await local.get(id);
     if(!data?.config) throw Error('Сначала настрой поля на сайте.');
-    const previous=templates.find(t=>t.origin===m.origin);
-    if(previous?.seed && previous.group!==m.group) throw Error('У шаблона уже есть история в другой группе.');
-    const seed=previous?.seed || (m.seed?TeamMemory.snapshot(data):undefined);
-    if(!previous?.seed && m.seed && data.team?.write) throw Error('Историю нужно добавить до начала общей записи.');
-    setMode(data,m.group,m.write,s.uid);
-    await C.publish(s,{origin:m.origin,config:data.config,source:data.source,group:m.group,seed});
+    const group=TeamMemory.groupOf(data);
+    if(!group || group!==m.group) throw Error('Проверь роль сайта и повтори.');
+    const previous=Object.values(remote.templates||{}).map(t=>TeamMemory.template(JSON.parse(t)))
+      .find(t=>t.origin===m.origin);
+    const template={origin:m.origin,config:data.config,source:data.source,group,seed:previous?.seed};
+    if(m.op==='history') {
+      if(previous?.seed) throw Error('Начальная история сайта уже загружена. Обнови память.');
+      if(previous && previous.group!==group) throw Error('Сначала обнови роль в шаблоне команды.');
+      if(data.outbox?.length) throw Error('Сначала отправь очередь кнопкой «Обновить».');
+      const seed=TeamMemory.snapshot(data,Object.values(remote.entries||{}),s.uid,group);
+      if(!seed.rows.length && !seed.cards.length) throw Error('Нет новых данных для переноса.');
+      await C.publish(s,{...(previous||template),seed});
+    } else {
+      if(previous?.seed && previous.group!==group) throw Error('У шаблона уже есть история в другой группе.');
+      await C.publish(s,template);
+    }
+    await exchange();
+    return;
   } else if(!['teamSettings','discardTeam'].includes(m.op)) throw Error('Неизвестная команда.');
   await ordered(async()=>{
     const data=(await local.get(id))[id];
@@ -131,5 +144,4 @@ async function settings(m) {
     else setMode(data,m.group,m.write,account.uid);
     await local.set({[id]:data});
   });
-  if(m.op==='publish') await exchange();
 }

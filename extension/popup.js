@@ -37,19 +37,25 @@ async function init() {
   const {origin, hostname, protocol} = new URL(tab.url);
   const match = protocol + '//' + hostname + '/*';
   const id = 'site:' + origin;
-  const {[id]:data,templates,teamStatus} = await chrome.storage.local.get([id,'templates','teamStatus']);
+  const {[id]:data,templates,teamStatus,sharedEntries} = await chrome.storage.local.get([id,'templates','teamStatus','sharedEntries']);
   const shared=templates?.some(t=>t.origin===origin);
-  if(shared && !data?.config) {
-    $('useTeam').hidden=false;
-    $('useTeam').onclick=()=>chrome.runtime.openOptionsPage();
-  }
+  $('team').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('team.html')+'#site='+encodeURIComponent(origin)});
+  if(shared && !data?.config) $('team').textContent='Подключить настройки команды';
+  const group=data?.config && teamStatus?.at && TeamMemory.groupOf(data);
   if(data?.config) {
-    const mode=data.team?.group==='' || !teamStatus?.at ? 'Только локально' : data.team?.write ? 'Запись в Firebase' : 'Только чтение';
-    $('connection').textContent=mode + (data.outbox?.length ? ` · очередь: ${data.outbox.length}` : '') +
-      (data.team?.group!=='' && teamStatus?.error ? ` · ${teamStatus.error}` : '');
+    const write=group && data.team?.write;
+    const title=document.createElement('strong');
+    const queued=data.outbox?.length||0;
+    title.textContent=group ? `${group==='copy'?'Копии':'Оригиналы'} · ${write?'Запись включена':'Только чтение'}`:'Только на устройстве';
+    const status=write ? queued?`В очереди на отправку: ${queued}.`:'Новые записи отправляются в Firebase.':
+      'Новые записи сохраняются только в этом браузере.';
+    $('connection').classList.toggle('write',!!write && !queued && !teamStatus?.error);
+    $('connection').append(title,status,teamStatus?.error?' '+teamStatus.error:'');
+    $('team').textContent=group && !write?'Настроить запись в Firebase →':'Общая память и настройки сайта →';
   }
   const enabled = data?.config && await chrome.permissions.contains({origins:[match]});
-  $('site').textContent = origin;
+  $('site').textContent = origin.replace(/^https:\/\//,'');
+  $('settings').open=!enabled;
   $('setup').hidden = false;
   $('stop').hidden = !data?.config;
   $('info').textContent = enabled
@@ -62,6 +68,7 @@ async function init() {
     for (const [k,v] of Object.entries(all)) {
       if (k.startsWith('site:') && k!==id && v.config) $('source').add(new Option(k.slice(5), k.slice(5)));
     }
+    if(data.source && !all['site:'+data.source]?.config) $('source').add(new Option(data.source+' (шаблон)',data.source));
     $('source').value = data.source || '';
     $('source').onchange = () => send('source');
   }
@@ -93,10 +100,19 @@ async function init() {
     $('clear').dataset.sure = '1';
     $('clear').textContent = 'Да, удалить локальные записи сайта';
   };
+  const team=group && TeamMemory.index(sharedEntries||[],templates)[group];
   for (const row of data.rows) {
     const {total,usual,hits} = stats(row.list);
     const line = document.createElement('div');
-    line.textContent = `${row.name} · ${percent(usual)} (${hits} из ${total})`;
+    const name=document.createElement('b');
+    name.textContent=row.name;
+    line.append(name,`Здесь: ${percent(usual)} (${hits} из ${total})`);
+    if(team) {
+      const description=document.createElement('small');
+      const shared=stats(team.suppliers.get(row.id)||[]);
+      description.textContent=shared.total?`В группе Firebase: ${percent(shared.usual)} (${shared.hits} из ${shared.total})`:'В этой группе Firebase пока нет записей';
+      line.append(description);
+    }
     $('rows').append(line);
   }
 }

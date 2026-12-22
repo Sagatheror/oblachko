@@ -50,9 +50,31 @@
     }
     return result;
   }
-  function snapshot(data) {
-    const cards=Object.entries(data.copies||{}).map(([k,{name,value}])=>({code:k.slice(5),name,value}));
-    return {rows:data.rows.map(({name,list})=>({name,list})),cards};
+  function snapshot(data,entries=[],uid,group) {
+    // Older profiles only store lists of values, without event IDs. Subtract
+    // matching saves from this account and group, one occurrence at a time.
+    const sent=new Map(),codes=new Set();
+    const key=(name,value)=>JSON.stringify([M.key(name),value]);
+    for(const row of entries) {
+      if(row.group!==group) continue;
+      if(row.code) codes.add(row.code);
+      if(row.uid!==uid) continue;
+      const k=key(row.name,row.value);
+      sent.set(k,(sent.get(k)||0)+1);
+    }
+    const rows=[];
+    for(const row of data.rows) {
+      const list=row.list.slice().reverse().filter(value=>{
+        const k=key(row.name,value);
+        if(!sent.get(k)) return true;
+        sent.set(k,sent.get(k)-1);
+        return false;
+      }).reverse();
+      if(list.length) rows.push({name:row.name,list});
+    }
+    const cards=Object.entries(data.copies||{}).map(([k,{name,value}])=>({code:k.slice(5),name,value}))
+      .filter(c=>!codes.has(c.code));
+    return {rows,cards};
   }
   function entry(group,last) {
     return {id:crypto.randomUUID(),group,name:last.name,value:last.value,code:last.code||'',at:last.at};

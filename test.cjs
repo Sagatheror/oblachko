@@ -150,7 +150,7 @@ async function exercise(ctx,popup) {
   const team=await ctx.newPage();
   team.setDefaultTimeout(5000);
   team.on('dialog',d=>d.accept());
-  await team.goto(popup.url().replace('popup.html','team.html'));
+  await team.goto(popup.url().replace('popup.html','team.html')+'#site='+encodeURIComponent(originB));
   async function login(name) {
     await team.fill('#email',name+'@example.com');
     await team.fill('#password','example-only');
@@ -164,18 +164,51 @@ async function exercise(ctx,popup) {
   });
   await login('owner');
   await team.waitForSelector('#owner:visible');
+  await team.click('#owner summary');
   await team.fill('#name','Тест');
   await team.fill('#member','employee');
   await team.click('#allow');
   await team.waitForSelector('#people button');
-  for(const origin of [originA,originB]) {
-    await team.selectOption('#site',origin);
-    await until(async()=>await team.inputValue('#mode')===(origin===originA?'original':'copy'));
-    await team.check('#seed');
-    await team.click('#publish');
-    await until(async()=>await team.locator('#publish').isEnabled());
-    assert.equal(await team.textContent('#notice'),'Шаблон сохранён.');
+  await team.click('#owner summary');
+  const site=origin=>team.locator(`[data-origin="${origin}"]`);
+  assert.equal(await team.locator('#sites article').first().getAttribute('data-origin'),originB);
+  assert.equal(await site(originB).locator('.role').textContent(),'Копии');
+  assert.equal(await site(originB).locator('.badge').textContent(),'Только чтение');
+  await site(originA).locator('.toggle').click();
+  await until(async()=>!!(await store(originA)).team?.write);
+  await site(originA).locator('.edit').click();
+  await site(originA).locator('.publish').click();
+  await until(async()=>await team.evaluate(async()=> (await chrome.storage.local.get('templates')).templates.length===1));
+  assert.equal(await team.textContent('#vendors'),'0');
+  assert.equal(await site(originB).locator('.count').textContent(),'1');
+  // Point the popup at our test card while the settings tab is in front.
+  await popup.evaluate(async origin=>{
+    const query=chrome.tabs.query;
+    chrome.tabs.query=async()=>[{url:origin+'/edit/123'}];
+    try {await init();} finally {chrome.tabs.query=query;}
+  },originB);
+  assert.match(await popup.textContent('#connection'),/Копии · Только чтение/);
+  assert.match(await popup.textContent('#rows'),/в этой группе Firebase пока нет записей/i);
+  if(process.env.OBL_PREVIEW) {
+    await popup.setViewportSize({width:365,height:640});
+    await popup.screenshot({path:path.join(process.env.OBL_PREVIEW,'popup.png'),fullPage:true});
+    await team.setViewportSize({width:980,height:940});
+    await team.screenshot({path:path.join(process.env.OBL_PREVIEW,'team.png'),fullPage:true});
+    await team.setViewportSize({width:385,height:840});
+    await team.screenshot({path:path.join(process.env.OBL_PREVIEW,'team-mobile.png'),fullPage:true});
+    await team.setViewportSize({width:1100,height:840});
   }
+  for(const origin of [originA,originB]) {
+    await site(origin).locator('.history').click();
+    await until(async()=>await site(origin).locator('.history').isHidden());
+    assert.equal((await store(origin)).team?.write||false,origin===originA);
+  }
+  assert.equal(await team.textContent('#vendors'),'2');
+  assert.equal(await team.textContent('#originals'),'1');
+  assert.equal(await team.textContent('#copies'),'1');
+  await site(originB).locator('.toggle').click();
+  await until(async()=>!!(await store(originB)).team?.write);
+  await team.click('#profile summary');
   await team.click('#logout');
   await team.waitForSelector('#login:visible');
   await popup.evaluate(async()=>{

@@ -100,7 +100,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // Internal release commands do not depend on the active tab or sender URL.
   const task = message.op==='checkRelease' ? check() :
     message.op==='showRelease' ? handle(message,sender) :
-    sender.url===teamPage ? cloud(()=>settings(message)) : ordered(()=>handle(message,sender));
+    sender.url?.split('#')[0]===teamPage ? cloud(()=>settings(message)) : ordered(()=>handle(message,sender));
   task.then(value => reply({ok:true,value}), error => reply({error:error.message}));
   return true;
 });

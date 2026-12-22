@@ -91,7 +91,7 @@
   }
   async function publish(s,template) {
     const text=JSON.stringify(TeamMemory.template(template));
-    if(text.length>1048576) throw Error('История слишком велика для шаблона. Отключи добавление истории.');
+    if(text.length>1048576) throw Error('История слишком велика для шаблона. Лимит — 1 048 576 символов.');
     const id=btoa(template.origin).replaceAll('/','_').replaceAll('+','-').replaceAll('=','');
     await request(s,'team',{['templates/'+id]:text,revision:crypto.randomUUID()});
   }

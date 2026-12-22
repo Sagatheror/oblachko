@@ -17,6 +17,11 @@ assert.equal(view.original.suppliers.get('пример').length,11);
 assert(M.stats(view.original.suppliers.get('пример'),30).warn);
 assert.equal(view.original.copies['code:001'].value,25);
 assert.equal(template.seed.cards.length,1);
+const sent={uid:'owner',group:'original',name:'Пример',value:20,code:'001'};
+const remainder=T.snapshot(data,[sent,{...sent,uid:'other'},{...sent,group:'copy'}],'owner','original');
+assert.equal(remainder.rows[0].list.length,9);
+assert.equal(remainder.cards.length,0);
+assert.equal(data.rows[0].list.length,10);
 for(const origin of ['','not a URL','file:///c:/','https://*.example','https://shop.example/form','https://user@shop.example']) {
   assert.throws(()=>T.template({...site,origin}));
 }
