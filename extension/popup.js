@@ -6,6 +6,7 @@ async function version() {
   const current = chrome.runtime.getManifest().version;
   const offer = Releases.offer(release,current);
   const status = release?.failed ? 'GitHub недоступен' : offer ? 'есть обновление' :
+    Releases.newer(current,release?.version) ? `на GitHub ${release.version} · локальная сборка новее` :
     release?.checked ? 'обновлений нет' : 'проверка ещё не завершена';
   $('version').textContent = `Версия ${current} · ${status}`;
   $('release').hidden = !offer;

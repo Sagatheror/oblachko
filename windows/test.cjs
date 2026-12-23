@@ -10,13 +10,23 @@ const target=path.join(root,'extension'),test=path.join(root,'test.exe');
 const csc=path.join(process.env.WINDIR,'Microsoft.NET','Framework','v4.0.30319','csc.exe');
 async function browser() {
   const {chromium}=require(process.env.PW||'playwright-core');
-  // Use a temporary profile with an older local manifest and the current
-  // update UI. No production profile is opened or modified.
+  // Use a temporary profile. For release verification install the preceding
+  // public ZIP and use its actual helper and GitHub release check.
   const manifest=path.join(target,'manifest.json');
-  const old=JSON.parse(fs.readFileSync(manifest,'utf8'));
-  old.version='1.4.0';
-  fs.writeFileSync(manifest,JSON.stringify(old));
-  const id=exec(test,['register',root,setup],{encoding:'utf8'}).trim();
+  const prior=process.env.OBL_PREVIOUS;
+  const release=process.env.OBL_RELEASE||'1.6.0';
+  let helper=setup;
+  if(prior) {
+    const previous=path.resolve(prior);
+    fs.rmSync(target,{recursive:true});
+    exec('tar',['-xf',path.join(previous,'oblachko-1.6.0.zip'),'-C',root,'extension']);
+    helper=path.join(previous,'Oblachko-Setup-1.6.0.exe');
+  } else {
+    const old=JSON.parse(fs.readFileSync(manifest,'utf8'));
+    old.version='1.5.0';
+    fs.writeFileSync(manifest,JSON.stringify(old));
+  }
+  const id=exec(test,['register',root,helper],{encoding:'utf8'}).trim();
   const ctx=await chromium.launchPersistentContext(path.join(root,'profile'),{
     executablePath:'C:\\Program Files\\Yandex\\YandexBrowser\\Application\\browser.exe',
     headless:true,ignoreDefaultArgs:['--disable-extensions','--disable-component-extensions-with-background-pages'],
@@ -37,13 +47,14 @@ async function browser() {
     const url=`chrome-extension://${id}/updates.html`;
     await p.goto(url);
     const status=await p.evaluate(()=>chrome.runtime.sendNativeMessage('ru.oblachko.update.'+chrome.runtime.id,{op:'status'}));
-    assert.deepEqual(status,{ok:true,version:'1.4.0'});
+    assert.deepEqual(status,{ok:true,version:prior?'1.6.0':'1.5.0'});
     console.log('Native messaging connected');
-    const release=process.env.OBL_RELEASE||'1.5.0';
     await p.evaluate(async version=>{
-      await chrome.storage.local.set({release:{version,checked:Date.now()},testHistory:'preserved'});
-    },release);
+      await chrome.storage.local.set({'site:https://example.org':{rows:[{name:'Test',list:[30]}],source:'https://test.example'},
+        ...(version?{release:{version,checked:Date.now()}}:{})});
+    },prior?null:release);
     await p.reload();
+    if(prior) await p.click('#check');
     await p.locator('#install').waitFor();
     assert(await p.locator('#setup').isHidden());
     const closed=p.waitForEvent('close',{timeout:60000});
@@ -55,7 +66,8 @@ async function browser() {
     const next=await ctx.newPage();
     await next.goto(url);
     assert.equal(await next.evaluate(()=>chrome.runtime.getManifest().version),release);
-    assert.equal(await next.evaluate(async()=>(await chrome.storage.local.get('testHistory')).testHistory),'preserved');
+    assert.deepEqual(await next.evaluate(async()=>(await chrome.storage.local.get('site:https://example.org'))['site:https://example.org']),
+      {rows:[{name:'Test',list:[30]}],source:'https://test.example'});
     console.log('GitHub ZIP, automatic restart and storage preservation passed:',release);
   } finally { await ctx.close(); }
 }

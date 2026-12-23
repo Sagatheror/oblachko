@@ -13,6 +13,17 @@ fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
 function fakeFirebase() {
   const live=globalThis.fetch;
   const accounts={},members={},reports={},team={entries:{},templates:{},aliases:{}};
+  globalThis.publishTestButton=(origin,save)=>{
+    for(const [id,raw] of Object.entries(team.templates)) {
+      const t=JSON.parse(raw);
+      if(t.origin!==origin) continue;
+      t.config.save=save;
+      team.templates[id]=JSON.stringify(t);
+      team.revision=crypto.randomUUID();
+      return;
+    }
+    throw Error('Missing test template');
+  };
   function writeReport(user,key,v) {
     const data=reports[user]??={checks:{}};
     if(key==='at') data.at=Date.now();
@@ -339,6 +350,32 @@ async function exercise(ctx,popup) {
   await until(async()=> (await text(b)).includes('Записано в Firebase'));
   assert((await store(originB)).last.syncedAt);
   console.log('Shared settings, training and card sync passed');
+  const worker=ctx.serviceWorkers().find(w=>w.url().endsWith('/worker.js'));
+  const updateRemote=async save=>{
+    await worker.evaluate(save=>globalThis.publishTestButton('https://b.example',save),save);
+    const r=await team.evaluate(()=>chrome.runtime.sendMessage({op:'syncTeam'}));
+    assert(r.ok,r.error);
+  };
+  const before=await store(originB);
+  assert(before.autoTemplate);
+  await b.locator('#submit').evaluate(el=>el.id='changed');
+  await updateRemote('button[id="changed"]');
+  const updated=await store(originB);
+  assert.equal(updated.config.save,'button[id="changed"]');
+  assert.deepEqual(updated.rows,before.rows);
+  assert.deepEqual(updated.team,before.team);
+  await b.locator('[name=code]').fill('00131');
+  await b.locator('#changed').click();
+  await until(async()=> (await store(originB)).last?.code==='00131' && !(await store(originB)).outbox.length);
+  await site(originB).locator('.edit').click();
+  await site(originB).locator('.pause').click();
+  await until(async()=> (await store(originB)).autoTemplate===false);
+  await updateRemote('button[id="submit"]');
+  assert.equal((await store(originB)).config.save,'button[id="changed"]');
+  await site(originB).locator('.restore').click();
+  await until(async()=> (await store(originB)).autoTemplate===true);
+  assert.equal((await store(originB)).config.save,'button[id="submit"]');
+  console.log('Live template sync, pause and restore passed');
   // Recreate old Select2 templates with a per-load ID, a removal control
   // and a save button whose class is also used for other actions.
   const originC='https://c.example';
@@ -373,7 +410,7 @@ async function exercise(ctx,popup) {
   await team.waitForSelector('#reportResult:visible');
   const employee=team.locator('#reportRows tr').filter({hasText:'Тест'});
   const results=await employee.locator('td').allTextContents();
-  assert.deepEqual(results.slice(1,6),['1','2','2','1',manifest.version]);
+  assert.deepEqual(results.slice(1,6),['2','3','2','1',manifest.version]);
   assert.notEqual(results[6],'—');
   assert.match(await team.textContent('#vendorRanks'),/Авиатор/);
   if(process.env.OBL_PREVIEW) await team.locator('#dashboard').screenshot({path:path.join(process.env.OBL_PREVIEW,'dashboard.png')});

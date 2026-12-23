@@ -61,6 +61,26 @@ assert.equal(M.compareSources(T.originals(all,{source:site.origin},combined),'00
 assert.equal(M.compareSources(candidates,'1','Карло',35,[pair]),null);
 assert.equal(M.compareSources(candidates,'001','Карло',35,[]).supplier,true);
 assert.equal(M.compareSources([...candidates,{origin:site.origin,source:data}],'001','Пример',20).markup,true);
+const managed={config:{...config,version:222},rows:data.rows,source:site.origin,
+  position:{x:0.2,y:0.4},team:{uid:'user',group:'copy',write:false}};
+const previousTemplate={...both,sources:[site.origin]};
+assert.equal(T.follow(managed,previousTemplate,both,'user'),true);
+assert.deepEqual(managed.sources,[site.origin,other]);
+assert.equal(managed.team.write,false);
+assert.equal(managed.rows,data.rows);
+assert.equal(managed.position.x,0.2);
+assert.equal(T.follow(managed,both,both,'user'),false);
+assert.equal(T.follow({...managed,autoTemplate:false},both,previousTemplate,'user'),false);
+assert.equal(T.follow({...managed,outbox:[queued]},both,previousTemplate,'user'),false);
+assert.equal(T.follow({...managed,autoTemplate:undefined,config:{...config,save:'button.personal'}},both,previousTemplate,'user'),false);
+assert.equal(T.follow(managed,both,previousTemplate,'someoneElse'),false);
+const journal={[event.id]:{...event,uid:'user',at:10},[second.id]:{...second,uid:'user',at:20},
+  [original.id]:{...original,uid:'user',at:30}};
+const reports={user:{version:'1.7.1',at:42,checks:{[event.id]:'fixed',[original.id]:'accepted',[pair.id]:'warn'}}};
+const stats=T.dashboard({user:'Пример'},'owner',journal,reports,0);
+assert.deepEqual(stats.users[0],{name:'Пример',version:'1.7.1',at:42,saves:3,cards:3,checked:2,warnings:2,fixed:1,accepted:1});
+assert.equal(T.dashboard({user:'Пример'},'owner',journal,reports,15).users[0].warnings,1);
+assert.equal(T.dashboard({},'owner',journal,reports,0).users.length,1);
 async function run(){
   const requests=[];
   global.fetch=async(url,params)=>{
@@ -80,6 +100,12 @@ async function run(){
   assert.equal(saved['entries/'+second.id].origin,other);
   await TeamConnection.exchange({uid:'employee',token:'test'},[forget],null,[],false,[pair]);
   assert.equal(JSON.parse(requests[3].params.body)['aliases/'+pair.id],null);
+  await TeamConnection.exchange({uid:'employee',token:'test'},[{...event,check:'fixed'}],null,[],false,[],'1.7.1');
+  const multi=JSON.parse(requests[4].params.body);
+  assert.equal(multi['team/entries/'+event.id].check,undefined);
+  assert.equal(multi['reports/employee/checks/'+event.id],'fixed');
+  assert.deepEqual(multi['reports/employee/at'],{'.sv':'timestamp'});
+  assert.equal(multi['reports/employee/version'],'1.7.1');
   const listener={addListener(){}};
   let dispatch;
   const release={};

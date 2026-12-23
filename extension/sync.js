@@ -15,6 +15,8 @@ async function resetTeam(migrating=false) {
       if(migrating && v.outbox?.length) v.legacyOutbox=v.outbox;
       delete v.outbox;
       delete v.team;
+      delete v.autoTemplate;
+      delete v.templateAt;
       if(v.last) delete v.last.sharedID;
       changes[k]=v;
     }

@@ -100,7 +100,7 @@ function card(origin,data,template,all) {
     const enable=nextMode==='write';
     const next=nextMode==='local'?'':nextGroup;
     if(enable && (!write || next!==group) &&
-      !confirm(`Включить запись для ${origin} → ${role(next)}?\n\nПри сохранении команда увидит поставщика, наценку, код 1С, роль сайта, время и твой код, даже если сайт отклонит изменения. Для оригинала с шаблоном передаётся и адрес сайта. Подтверждённые пары названий станут общими. Прежняя история отправляется отдельно.`)) return;
+      !confirm(`Включить запись для ${origin} → ${role(next)}?\n\nПри сохранении команда увидит поставщика, наценку, код 1С, роль сайта, время и твой код, даже если сайт отклонит изменения. Для оригинала с шаблоном передаётся и адрес сайта. Подтверждённые пары названий станут общими. Владелец увидит результаты проверок, время синхронизации и версию расширения. Прежняя история отправляется отдельно.`)) return;
     setOpen(false);
     await send('teamSettings',{origin,group:next,write:enable});
     await render();
@@ -170,7 +170,8 @@ async function showReport() {
       row.className='line';
       label.textContent=v.name;
       bar.max=vendors[0].warnings;
-      bar.value=n.textContent=v.warnings;
+      bar.value=v.warnings;
+      n.textContent=v.warnings;
       bar.setAttribute('aria-label',v.name);
       row.append(label,bar,n);
       $('vendorRanks').append(row);

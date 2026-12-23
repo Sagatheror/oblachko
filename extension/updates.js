@@ -19,6 +19,7 @@ async function render() {
   fail('');
   const {release} = await chrome.storage.local.get('release');
   const offer = Releases.offer(release,current);
+  const ahead=Releases.newer(current,release?.version);
   const local = await Releases.localVersion().catch(()=>null);
   const ready = !!offer && local===offer.version;
   const windows=(await chrome.runtime.getPlatformInfo()).os==='win';
@@ -27,15 +28,17 @@ async function render() {
   $('title').textContent = offer ? `Доступна версия ${offer.version}` : 'Обновления';
   $('status').textContent = release?.failed ? 'Связи с GitHub нет. Показаны сохранённые сведения.' :
     release?.checked ? `Проверено: ${new Date(release.checked).toLocaleString('ru')}` : 'Нет сведений о выпусках.';
-  $('heading').textContent = offer ? 'Что изменилось' : release?.failed ? 'Попробуй позже' : 'Доступных обновлений нет';
+  $('heading').textContent = offer ? 'Что изменилось' : release?.failed ? 'Попробуй позже' :
+    ahead?`Локальная сборка новее выпуска GitHub ${release.version}`:'Доступных обновлений нет';
   $('notes').textContent = offer?.notes || '';
   $('link').href = offer?.url || Releases.site;
   $('link').textContent = offer ? `Открыть выпуск ${offer.version} на GitHub ↗` : 'Все выпуски на GitHub ↗';
   $('help').hidden = !offer && !windows;
   $('install').hidden = !ready && !automatic;
-  $('setup').hidden = !windows || ready || !!disk;
+  $('setup').hidden = !windows || ready || !!disk || ahead;
   $('setup').href = `${Releases.site}/download/v${offer?.version||current}/Oblachko-Setup-${offer?.version||current}.exe?download=1`;
-  if(ready) $('help').textContent='Новая версия уже в папке. Сохрани открытые карточки и перезапусти расширение.';
+  if(ahead) $('help').textContent='Проверь, из какой папки загружено расширение. Автоматический откат отключён.';
+  else if(ready) $('help').textContent='Новая версия уже в папке. Сохрани открытые карточки и перезапусти расширение.';
   else if(automatic) $('help').textContent='Сохрани открытые карточки. Помощник скачает архив с GitHub, проверит его и заменит файлы. Оставь эту вкладку открытой до перезапуска.';
   else if(windows && !disk) $('help').textContent='Помощник для Windows не подключён. Один раз запусти установщик и проверь путь к прежней папке extension. Потом нажми «Проверить ещё раз». Можно также заменить файлы вручную из ZIP на GitHub.';
   else if(offer) $('help').textContent=`Скачай oblachko-${offer.version}.zip на странице выпуска. Замени файлы в прежней папке extension и нажми «Проверить ещё раз».`;

@@ -330,6 +330,7 @@
       return;
     }
     const shared=!!(data.team?.write && data.team.uid);
+    if(observation && !forget) observation.confirming=true;
     try {
       if(demo) {
         data.aliases=forget?[]:[{original:diff.original.name,copy:name,id:'demo'}];
@@ -343,7 +344,10 @@
       opened=false;
       dismissed=null;
       error='';
-    } catch(e) {error=e.message;}
+    } catch(e) {
+      if(observation) observation.confirming=false;
+      error=e.message;
+    }
     update(true);
   }
   function values(parent, state) {
@@ -482,7 +486,7 @@
   }
   function checkResult(state,display=false) {
     const {name,code,value,diff,stat}=state;
-    const key=JSON.stringify([location.pathname,location.search,data.config.version,code]);
+    const key=JSON.stringify([location.pathname,location.search,data.config.version,code,data.team?.uid,!!data.team?.write]);
     if(observation?.key!==key) observation={key};
     const o=observation;
     const warn=stat.warn || diff?.supplier || diff?.markup;
@@ -495,9 +499,10 @@
     }
     if(!o.issue || !name || value==null) return 'ok';
     const changed=o.issue.value!==value || o.issue.name!==M.key(name);
-    const accepted=diff?.alias && diff.alias.id!==o.issue.alias;
+    const accepted=o.confirming && diff?.alias && diff.alias.id!==o.issue.alias;
     if(!changed && !accepted) return 'ok';
-    if(display && !o.resolved && M.status(state,!!M.sources(data).length,error).mood==='ok') {
+    if(M.status(state,!!M.sources(data).length || data.team?.group==='copy',error).mood!=='ok') return 'ok';
+    if(display && !o.resolved) {
       o.resolved=true;
       cloud.classList.add('celebrate');
       clearTimeout(celebration);
