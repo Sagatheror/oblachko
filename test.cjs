@@ -12,7 +12,16 @@ fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
 // temporary in-memory Firebase endpoint. Never send test cards to production.
 function fakeFirebase() {
   const live=globalThis.fetch;
-  const accounts={},members={},team={entries:{},templates:{},aliases:{}};
+  const accounts={},members={},reports={},team={entries:{},templates:{},aliases:{}};
+  function writeReport(user,key,v) {
+    const data=reports[user]??={checks:{}};
+    if(key==='at') data.at=Date.now();
+    else if(key==='version') data.version=v;
+    else if(key.startsWith('checks/')) {
+      if(v===null) delete data.checks[key.slice(7)];
+      else data.checks[key.slice(7)]=v;
+    } else throw Error('Unexpected report path');
+  }
   globalThis.fetch=async (url,options={})=>{
     const u=new URL(url);
     if(u.hostname==='identitytoolkit.googleapis.com') {
@@ -22,13 +31,20 @@ function fakeFirebase() {
     }
     if(!u.hostname.endsWith('.firebasedatabase.app')) return live(url,options);
     const uid=u.searchParams.get('auth'),owner=uid==='owner',path=u.pathname;
-    if(!accounts[uid] || (!owner && (!members[uid] || path==='/members.json'))) {
+    if(!accounts[uid] || (!owner && (!members[uid] || path==='/members.json' || path==='/reports.json'))) {
       return new Response(null,{status:401});
     }
     if(options.method==='PATCH') {
       const changes=JSON.parse(options.body);
       if(path==='/members.json') Object.assign(members,changes);
-      else for(const [k,v] of Object.entries(changes)) {
+      else if(path===`/reports/${uid}.json`) {
+        for(const [k,v] of Object.entries(changes)) writeReport(uid,k,v);
+      } else for(let [k,v] of Object.entries(changes)) {
+        if(path==='/.json') {
+          if(k.startsWith('reports/'+uid+'/')) {writeReport(uid,k.slice(('reports/'+uid+'/').length),v);continue;}
+          if(!k.startsWith('team/')) throw Error('Unexpected multi-path write');
+          k=k.slice(5);
+        }
         const [field,id]=k.split('/');
         if(field==='revision') team.revision=v;
         else if(v===null) delete team[field][id];
@@ -36,6 +52,8 @@ function fakeFirebase() {
       }
       return new Response(null,{status:204});
     }
+    if(path==='/reports.json') return Response.json(reports);
+    if(path==='/team/entries.json') return Response.json(team.entries);
     return Response.json(path==='/members.json'?members:path==='/team/revision.json'?team.revision:team);
   };
 }
@@ -253,6 +271,8 @@ async function exercise(ctx,popup) {
   await login('employee');
   await team.waitForSelector('#install:visible');
   assert(await team.locator('#owner').isHidden());
+  assert(await team.locator('#dashboard').isHidden());
+  assert((await team.evaluate(()=>chrome.runtime.sendMessage({op:'dashboard',days:7}))).error);
   await team.click('#install');
   await until(async()=>!!(await store(originA))?.config);
   assert.equal((await store(originA)).rows.length,0);
@@ -288,6 +308,23 @@ async function exercise(ctx,popup) {
   await a.locator('[name=markup]').fill('30');
   await until(async()=>(await text(a)).includes('Наценка в норме'));
   console.log('Cloud states, drag, click and warning dismissal passed');
+  await a.bringToFront();
+  await until(async()=>!!(await store(originA)).position);
+  await a.reload();
+  await until(async()=> (await text(a)).includes('Наценка в норме'));
+  const restored=await position(a);
+  assert(Math.abs(restored.x-moved.x)<2 && Math.abs(restored.y-moved.y)<2);
+  await a.locator('#submit').evaluate(el=>el.remove());
+  await until(async()=>(await text(a)).includes('История не записывается'));
+  assert((await text(a)).includes('Кнопка сохранения'));
+  await a.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<button id="submit">Сохранить</button>'));
+  await until(async()=> (await text(a)).includes('Наценка в норме'));
+  await ctx.setOffline(true);
+  await until(async()=> (await text(a)).includes('Нет связи'));
+  await ctx.setOffline(false);
+  await until(async()=> !(await text(a)).includes('Нет связи'));
+  console.log('Position, diagnostic warning, automatic recovery and offline state passed');
+  await b.bringToFront();
   await b.locator('[name=markup]').fill('25');
   await until(async()=>(await text(b)).includes('Копия отличается'));
   await b.locator('#submit').click();
@@ -296,6 +333,11 @@ async function exercise(ctx,popup) {
   await team.click('#refresh');
   await until(async()=>await team.locator('#refresh').isEnabled());
   assert.equal((await store(originB)).last.value,25);
+  await b.locator('[name=markup]').fill('30');
+  await until(async()=> (await text(b)).includes('Копия совпадает'));
+  await b.locator('#submit').click();
+  await until(async()=> (await text(b)).includes('Записано в Firebase'));
+  assert((await store(originB)).last.syncedAt);
   console.log('Shared settings, training and card sync passed');
   // Recreate old Select2 templates with a per-load ID, a removal control
   // and a save button whose class is also used for other actions.
@@ -327,6 +369,15 @@ async function exercise(ctx,popup) {
   };
   await switchUser('owner');
   await team.waitForSelector('#owner:visible');
+  await team.click('#dashboard summary');
+  await team.waitForSelector('#reportResult:visible');
+  const employee=team.locator('#reportRows tr').filter({hasText:'Тест'});
+  const results=await employee.locator('td').allTextContents();
+  assert.deepEqual(results.slice(1,6),['1','2','2','1',manifest.version]);
+  assert.notEqual(results[6],'—');
+  assert.match(await team.textContent('#vendorRanks'),/Авиатор/);
+  if(process.env.OBL_PREVIEW) await team.locator('#dashboard').screenshot({path:path.join(process.env.OBL_PREVIEW,'dashboard.png')});
+  await team.click('#dashboard summary');
   const c=await setup(originC,'Наценка в норме');
   await popup.evaluate(async()=>{
     for(const letter of ['b','c']) {

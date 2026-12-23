@@ -39,6 +39,26 @@
         <div class="stat"><span class="symbol"><svg width="23" height="23" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1"/></svg></span><div><b id="copies">0</b>Копии</div></div>
       </div>
       <p class="detail">Здесь только данные из Firebase. Оригиналы и копии считаются по уникальным кодам 1С.</p>
+      <section id="dashboard" hidden>
+        <details>
+          <summary>Панель руководителя</summary>
+          <div class="line period">
+            <label>Период<select id="period"><option value="1">Сегодня</option><option value="7" selected>7 дней</option><option value="30">30 дней</option><option value="0">Всё время</option></select></label>
+            <button id="refreshReport">Обновить отчёт</button>
+          </div>
+          <p id="reportStatus" role="status"></p>
+          <div id="reportResult" hidden>
+            <div class="facts" id="totals"></div>
+            <div class="table-wrap">
+              <table><thead><tr><th>Сотрудник</th><th>Карточки</th><th>Записи</th><th>Предупр.</th><th>Исправлено</th><th>Версия</th><th>Синхронизация</th></tr></thead><tbody id="reportRows"></tbody></table>
+            </div>
+            <h3>Поставщики с предупреждениями</h3>
+            <div id="vendorRanks"></div>
+            <p class="detail">Карточки — уникальные коды 1С с учётом группы и известного сайта. Записи — переданные в Firebase нажатия «Сохранить». Успех на сайте не проверяется. Предупреждение учитывается один раз на запись, даже если его исправили до сохранения. Подтверждение названий считается отдельно.</p>
+            <p class="detail">В отчёте действующие сотрудники и владелец. Версия и время последнего обмена с Firebase показаны независимо от периода. «—» означает отсутствие сведений. Результаты проверок доступны с версии 1.7.0.</p>
+          </div>
+        </details>
+      </section>
       <section id="templates" hidden>
         <h2>Доступны готовые сайты</h2>
         <p>Подключи нужные сайты и разреши доступ в браузере. Поля и кнопки уже выбраны.</p>
@@ -49,7 +69,8 @@
       </section>
       <div class="subheading">
         <h2>Мои сайты</h2>
-        <p>Для каждого сайта запись включается отдельно. Обновления от коллег приходят каждые 5 минут.</p>
+        <p>При включённой записи владелец видит число карточек, предупреждения и исправления при сохранении, версию расширения и время синхронизации. Только локальные записи в отчёт не попадают.</p>
+        <p>Подключённые шаблоны обновляются каждые 5 минут. Если выбрать поля или источники вручную, автоматическое обновление этого сайта приостановится.</p>
       </div>
       <div id="sites"></div>
       <p id="empty">Сайтов пока нет. Подключи готовый шаблон или выбери поля через значок «Облачка» в карточке товара.</p>
@@ -104,6 +125,7 @@
       <div class="links">
         <button class="link publish"></button>
         <button class="link restore">Загрузить поля из шаблона</button>
+        <button class="link pause">Приостановить автообновление</button>
         <button class="link danger discard">Сбросить очередь</button>
       </div>
     </div>

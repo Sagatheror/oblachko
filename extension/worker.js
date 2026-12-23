@@ -123,6 +123,10 @@ async function handle(m, sender) {
     if (!await chrome.permissions.contains({origins:[match]})) throw Error('Разреши доступ к сайту.');
     await ensureSite(match);
     data.config = m.config;
+    data.autoTemplate=false;
+  } else if(m.op==='position' && !popup && data.config) {
+    if(![m.x,m.y].every(n=>Number.isFinite(n) && n>=0 && n<=1)) throw Error('Проверь позицию.');
+    data.position={x:m.x,y:m.y};
   } else if (m.op === 'record' && data.config && !popup) {
     if (m.version !== data.config.version) throw Error('Настройка изменилась.');
     const last = data.last;
@@ -135,6 +139,7 @@ async function handle(m, sender) {
       const {templates}=await store.get('templates');
       const published=data.team.group==='original' && templates?.some(t=>t.origin===origin);
       const event=TeamMemory.entry(data.team.group,data.last,published?origin:undefined);
+      if(['ok','warn','fixed','accepted'].includes(m.check)) event.check=m.check;
       (data.outbox??=[]).push(event);
       data.last.sharedID=event.id;
     }
@@ -170,6 +175,7 @@ async function handle(m, sender) {
     }
     data.sources=[...new Set(sites)];
     data.source=data.sources[0]||'';
+    data.autoTemplate=false;
   } else if (m.op === 'undo' && popup) {
     const sharedID=data.last?.sharedID;
     MarkupMemory.undo(data, m.at);

@@ -128,6 +128,16 @@
     .model.warn .mouth{transform:rotate(180deg);top:59%}
     .model.warn img{filter:sepia(.46) saturate(1.9) hue-rotate(-19deg)}
     .model.learn .mouth{left:47%;width:6%;border-radius:50%;background:#21395e}
+    .model.offline img{filter:grayscale(.7)}
+    .model.offline .mouth{border-width:0 0 2px;border-radius:0;height:6%;transform:rotate(-10deg)}
+    .model.offline .flag{background:#516383}
+    .cloud.sleep .model.ok .eye{animation:none;height:7%;top:52%;border-radius:0 0 9px 9px;background:none;border-bottom:2px solid #293e59;box-shadow:none}
+    .cloud.sleep .model.ok:after{content:"z Z";position:absolute;right:5%;top:0;color:#485c94;font:700 14px "Segoe UI";transform:rotate(-14deg)}
+    .cloud.celebrate .model.ok{animation:happy .7s ease-out}
+    .cloud.celebrate .model.ok .mouth{background:#1d3456}
+    @keyframes happy{25%{transform:translateY(-8px) rotate(7deg) scale(1.09)}60%{transform:rotate(-5deg)}}
+    .ack{position:absolute;bottom:0;left:2px;background:#087b5c;color:white;border:2px solid white;
+      width:24px;border-radius:50%;font:700 14px/20px "Segoe UI",sans-serif}
     .flag,.upgrade{position:absolute;color:white;border-radius:20px;box-shadow:0 2px 6px #44329733;font:700 12px/20px "Segoe UI",sans-serif;white-space:nowrap}
     .flag{top:3%;right:0;background:linear-gradient(155deg,#9988f9,#6554ce 74%);padding:0 7px}
     .model.warn .flag{background:linear-gradient(155deg,#ffc14a,#f27617 74%);padding:0;width:23px;font-size:17px;line-height:23px}
@@ -138,7 +148,7 @@
     @keyframes blink{0%,40%,43%,89%,92%,100%{scale:1 1}41.5%,90.5%{scale:1.08 .08}}
     .screen{position:fixed;inset:0;cursor:crosshair;z-index:1}
     .mark{position:fixed;outline:3px solid #0d9986;border-radius:4px;background:#0d998620;pointer-events:none}
-    @media(prefers-reduced-motion:reduce){.card,.model,.eye{animation:none}.model,.face{transition:none}}`;
+    @media(prefers-reduced-motion:reduce){.card,.model,.eye,.cloud.celebrate .model.ok{animation:none}.model,.face{transition:none}}`;
   const host = document.createElement('div');
   const root = host.attachShadow({mode:'closed'});
   const sheet = new CSSStyleSheet();
@@ -162,12 +172,23 @@
   cloud.type='button';
   const shape=model(cloud);
   const flag=node('span',shape,null,'flag');
+  const ack=node('span',cloud,'✓','ack');
+  ack.hidden=true;
   const upgrade=node('span',cloud,null,'upgrade');
   const card = node('div',root,null,'card floating');
   card.id='details';
   cloud.setAttribute('aria-controls',card.id);
   card.setAttribute('aria-live','polite');
   let data, originals=[], choice, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release, team;
+  let connection='',activity=Date.now(),ackUntil=0,brokenSince=0,positioned=false,celebration;
+  let observation;
+  function rememberPosition() {
+    if(demo || !data?.config) return;
+    const r=host.getBoundingClientRect();
+    const x=limit(r.left/Math.max(1,innerWidth-r.width),0,1);
+    const y=limit(r.top/Math.max(1,innerHeight-r.height),0,1);
+    chrome.runtime.sendMessage({op:'position',x,y}).catch(()=>{});
+  }
 
   const limit=(v,min,max)=>Math.max(min,Math.min(v,max));
   function move(left,top) {
@@ -219,6 +240,7 @@
       const moved=drag.moved;
       drag = null;
       cloud.classList.remove('grab');
+      if(moved) rememberPosition();
       if(moved && bar===cloud) suppressClick=true;
     };
   }
@@ -239,6 +261,7 @@
     const r=host.getBoundingClientRect();
     move(r.left+delta[0]*22,r.top+delta[1]*22);
     clamp();
+    rememberPosition();
   };
   let activePair;
   function minimize() {
@@ -255,7 +278,9 @@
     upgrade.textContent=release?'↑ '+release.version:'';
     cloud.disabled=!!picking;
     cloud.setAttribute('aria-expanded',String(expanded));
+    ack.hidden=Date.now()>=ackUntil || !!picking;
     cloud.title=[title,mood==='learn' && badge.includes('/')?badge:'',pip?'В окне':'',
+      ack.hidden?'':'Записано в Firebase',
       release?'Обновление '+release.version:'',expanded?'Свернуть':'Показать подробности'].filter(Boolean).join(' · ');
     cloud.setAttribute('aria-label','Облачко: '+cloud.title);
     card.hidden=!expanded;
@@ -275,6 +300,10 @@
   }
   function show() {
     if (!host.isConnected) document.documentElement.append(host);
+    if(!positioned && data?.config) {
+      positioned=true;
+      if(data.position) move(data.position.x*(innerWidth-host.offsetWidth),data.position.y*(innerHeight-host.offsetHeight));
+    }
     card.replaceChildren();
     card.className = 'card floating';
     requestAnimationFrame(clamp);
@@ -389,7 +418,7 @@
       update(true);
     } catch {pip?.close();pip=null;error = 'В этом браузере отдельное окно недоступно.'; update(true);}
   }
-  function current() {
+  function current(issues=[]) {
     const c = data?.config;
     if (!c || c.path !== route()) return null;
     const markup=single(c.markup);
@@ -407,7 +436,11 @@
         else if(!labeled.length && submit.length===1) save=submit[0];
       }
     }
-    if (!save?.matches(buttons) || !safe(supplier) || !safe(markup) || !safe(codeEl)) return null;
+    if(!safe(supplier)) issues.push('Поставщик');
+    if(!safe(markup)) issues.push('Наценка');
+    if(!safe(codeEl)) issues.push('Код 1С');
+    if(!save?.matches(buttons)) issues.push('Кнопка сохранения');
+    if(issues.length) return null;
     const code = read(codeEl);
     const name = supplierText(supplier);
     const value = M.parse(read(markup));
@@ -427,26 +460,82 @@
     }
     return {name,value,stat:M.stats(list,value),save,code,diff,sharedStats,sharedCard:!!diff?.shared};
   }
+  function diagnose(issues,force) {
+    const pair='missing:'+issues.join(', ');
+    activePair=pair;
+    const expanded=opened || dismissed!==pair;
+    const signature=JSON.stringify([pair,expanded]);
+    if(!force && previous===signature && host.isConnected) return;
+    previous=signature;
+    show();
+    paint({mood:'warn',badge:'!',title:'Проверь шаблон'},expanded);
+    if(!expanded) return;
+    card.classList.add('warn');
+    const bar=header(card,'Проверь шаблон');
+    button(bar,'−',minimize,'icon').title='Свернуть';
+    node('b',card,'История не записывается','name');
+    node('div',card,'Не удалось однозначно определить: '+issues.join(', ')+'.','note');
+    node('div',card,'Проверка возобновится автоматически, когда форма загрузится. Если сайт изменился, сообщи владельцу или выбери поля заново.','note');
+    const row=node('div',card,null,'row');
+    button(row,'Проверить',()=>update(true));
+    button(row,'Выбрать поля',e=>{if(e.isTrusted) beginPick();},'primary');
+  }
+  function checkResult(state,display=false) {
+    const {name,code,value,diff,stat}=state;
+    const key=JSON.stringify([location.pathname,location.search,data.config.version,code]);
+    if(observation?.key!==key) observation={key};
+    const o=observation;
+    const warn=stat.warn || diff?.supplier || diff?.markup;
+    if(warn) {
+      if(display && name && value!=null) {
+        o.issue={name:M.key(name),value,alias:diff?.alias?.id};
+        o.resolved=false;
+      }
+      return 'warn';
+    }
+    if(!o.issue || !name || value==null) return 'ok';
+    const changed=o.issue.value!==value || o.issue.name!==M.key(name);
+    const accepted=diff?.alias && diff.alias.id!==o.issue.alias;
+    if(!changed && !accepted) return 'ok';
+    if(display && !o.resolved && M.status(state,!!M.sources(data).length,error).mood==='ok') {
+      o.resolved=true;
+      cloud.classList.add('celebrate');
+      clearTimeout(celebration);
+      celebration=setTimeout(()=>cloud.classList.remove('celebrate'),750);
+    }
+    return accepted?'accepted':'fixed';
+  }
   function update(force=false) {
     if (picking || drag || !document.documentElement) return;
-    const state = current();
+    const issues=[];
+    const state = current(issues);
     if (!state) {
-      host.remove();
       if (pip) pip.close();
+      observation=null;
+      if(issues.length && !demo && document.readyState!=='loading') {
+        if(!brokenSince) brokenSince=Date.now();
+        if(Date.now()-brokenSince>=2000) return diagnose(issues,force);
+      } else brokenSince=0;
+      host.remove();
       previous = '';
       return;
     }
+    brokenSince=0;
+    checkResult(state,true);
     const {name, value, stat, diff, code} = state;
     const mismatch = diff?.supplier || diff?.markup;
     const isCopy=!!M.sources(data).length || data.team?.group==='copy';
     const status=M.status(state,isCopy,error);
+    const offline=!demo && (!navigator.onLine?'Нет сети. Работаю с локальными данными.':connection);
+    if(offline && status.mood!=='warn') Object.assign(status,{mood:'offline',badge:'…',title:'Нет связи · '+status.title});
+    cloud.classList.toggle('sleep',status.mood==='ok' && Date.now()-activity>90000);
     const pair = JSON.stringify([M.key(name),value,code,diff,M.sources(data),originals.length,stat.warn]);
     activePair=pair;
     if (dismissed !== pair) dismissed = null;
     const warn = status.mood==='warn';
     const expanded=opened || !!error || (!pip && dismissed!==pair &&
       !!(stat.warn || mismatch || (isCopy && !M.codeId(code))));
-    const signature = JSON.stringify([pair,stat,expanded,warn,error,!!pip,release?.version,
+    const signature = JSON.stringify([pair,stat,expanded,warn,error,!!pip,release?.version,offline,ackUntil>Date.now(),
       state.sharedStats,state.sharedCard,data.team,data.outbox?.length]);
     if (!force && previous === signature && host.isConnected) return;
     previous = signature;
@@ -458,6 +547,7 @@
       body.replaceChildren();
       const box = node('div',body,null,'card' + (warn?' warn':''));
       header(box,title);
+      if(offline) node('div',box,offline,'note');
       values(box,state);
     }
     if(!expanded) return;
@@ -467,6 +557,7 @@
       button(bar,'↗',floatCard,'icon').title = 'В отдельном окне поверх программ';
     }
     button(bar,'−',minimize,'icon').title = 'Свернуть';
+    if(offline) node('div',card,offline,'note');
     values(card,state);
     if (warn) {
       const row = node('div',card,null,'row');
@@ -497,6 +588,12 @@
     mark.hidden = !r;
     if (r) Object.assign(mark.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
   };
+  function beginPick() {
+    picking=[];
+    screen.hidden=false;
+    window.addEventListener('keydown',escape,true);
+    step();
+  }
   function cancel() {
     picking = null;
     screen.hidden = true;
@@ -557,7 +654,10 @@
       update();
       return;
     }
-    chrome.runtime.sendMessage({op:'record',version:data.config.version,name,value,code}).then(r => {
+    const check=checkResult(state);
+    observation=null;
+    ackUntil=0;
+    chrome.runtime.sendMessage({op:'record',version:data.config.version,name,value,code,check}).then(r => {
       if (r?.error) throw Error(r.error);
     }).catch(e => {error = 'Запись не добавлена. ' + e.message;update();});
   }
@@ -565,7 +665,12 @@
     const face=shape.querySelector('.face');
     const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame=0,px,py;
+    function wake() {
+      activity=Date.now();
+      if(cloud.classList.contains('sleep')) cloud.classList.remove('sleep');
+    }
     function look(e) {
+      wake();
       if(!host.isConnected || drag || picking || e.pointerType!=='mouse' || motion.matches) return;
       px=e.clientX;
       py=e.clientY;
@@ -579,6 +684,7 @@
       });
     }
     window.addEventListener('pointermove',look,{passive:true});
+    for(const type of ['keydown','pointerdown','scroll']) window.addEventListener(type,wake,{passive:true});
     window.addEventListener('resize',clamp);
     window.addEventListener('click',saveClick,true);
     window.addEventListener('input',e => {
@@ -597,6 +703,7 @@
         cancel();
         window.removeEventListener('click',saveClick,true);
         window.removeEventListener('pointermove',look);
+        for(const type of ['keydown','pointerdown','scroll']) window.removeEventListener(type,wake);
         window.removeEventListener('resize',clamp);
       } else if (!timer && (!document.hidden || pip)) update();
     },650);
@@ -620,11 +727,22 @@
     start();
   } else {
     chrome.runtime.onMessage.addListener((m,_,reply) => {
+      if(m.op==='diagnose') {
+        const issues=[];
+        const valid=!!current(issues);
+        reply({valid,issues});
+        return;
+      }
+      if(m.op==='synced') {
+        const state=current();
+        if(state && state.code===m.code && state.name===m.name && state.value===m.value) {
+          ackUntil=Date.now()+3200;
+          update(true);
+        }
+        return;
+      }
       if (m.op !== 'pick') return;
-      picking = [];
-      screen.hidden = false;
-      window.addEventListener('keydown',escape,true);
-      step();
+      beginPick();
       reply(true);
     });
     let revision = 0;
@@ -634,6 +752,7 @@
       const local=all[storeKey];
       if (rev !== revision) return;
       data = local;
+      connection=local?.team?.group && all.teamStatus?.error || '';
       team = local?.config && globalThis.TeamMemory && TeamMemory.groupOf(local) ? TeamMemory.view(all) : null;
       originals=local?.config?TeamMemory.originals(all,local,team):[];
       update();
@@ -646,7 +765,7 @@
     chrome.storage.local.get('release').then(({release})=>setRelease(release));
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area==='local' && changes.release) setRelease(changes.release.newValue);
-      if (area === 'local' && (changes.templates || changes.sharedAliases || changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
+      if (area === 'local' && (changes.teamStatus || changes.templates || changes.sharedAliases || changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
     });
     refresh().then(start);
   }

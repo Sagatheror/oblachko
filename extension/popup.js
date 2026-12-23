@@ -64,6 +64,14 @@ async function init() {
     : shared ? 'В команде уже настроены поля и кнопка сохранения для этого сайта.' :
       'Выбери поставщика, наценку, код 1С и кнопку сохранения. Доступ запрашивается для этого сайта.';
   if (enabled) {
+    if(tab.id!=null) {
+      const diagnosis=await chrome.tabs.sendMessage(tab.id,{op:'diagnose'},{frameId:0}).catch(()=>null);
+      $('info').textContent=!diagnosis?'Не удалось проверить шаблон. Обнови вкладку с карточкой.':
+        diagnosis.valid?'Все поля и кнопка сохранения найдены. Учитывается нажатие, даже если сайт позже вернул ошибку.':
+        diagnosis.issues.length?'История не записывается. Проверь: '+diagnosis.issues.join(', ')+'.':
+        'Открой настроенную страницу карточки для проверки шаблона.';
+      if(diagnosis?.issues.length) $('settings').open=true;
+    }
     const all = await chrome.storage.local.get(null);
     const chosen=MarkupMemory.sources(data);
     const options=new Set(chosen);

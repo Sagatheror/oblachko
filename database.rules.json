@@ -7,6 +7,18 @@
         ".validate": "$uid.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
       }
     },
+    "reports": {
+      ".read": "auth != null && auth.uid === 'OWNER_UID'",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && (auth.uid === 'OWNER_UID' || root.child('members').child(auth.uid).exists())",
+        "at": {".validate": "newData.isNumber() && newData.val() >= now - 60000 && newData.val() <= now + 5000"},
+        "version": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,5}[.][0-9]{1,5}[.][0-9]{1,5}$/)"},
+        "checks": {
+          "$id": {".validate": "$id.matches(/^[a-f0-9-]{36}$/) && (newData.val() === 'ok' || newData.val() === 'warn' || newData.val() === 'fixed' || newData.val() === 'accepted')"}
+        },
+        "$other": {".validate": false}
+      }
+    },
     "team": {
       ".read": "(auth != null && auth.uid === 'OWNER_UID') || (auth != null && root.child('members').child(auth.uid).exists())",
       "revision": {

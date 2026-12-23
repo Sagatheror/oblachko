@@ -74,7 +74,20 @@ article.current{border-color:#5caea1;box-shadow:0 0 0 2px #cdece5}
 .editor label{flex:1;min-width:145px}
 .editor .actions,#owner .actions{align-items:flex-end}
 .links{gap:6px 21px;margin-top:10px}
-#owner summary{font-size:17px;color:var(--ink)}
+#owner summary,#dashboard summary{font-size:17px;color:var(--ink)}
+.period{margin:15px 0;align-items:flex-end}
+.period label{min-width:145px}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:10px 6px}
+th{color:var(--muted);font-weight:600}
+td:first-child,th:first-child{text-align:left;overflow-wrap:anywhere;min-width:96px}
+td:last-child{min-width:117px}
+#reportResult h3{margin:18px 0 10px;font-size:16px}
+#vendorRanks .line{margin:7px 0;display:grid;grid-template-columns:1fr 30% 45px}
+#vendorRanks progress{width:100%;accent-color:var(--green)}
+#vendorRanks span{overflow-wrap:anywhere}
+#vendorRanks b{text-align:right}
 #owner p,#owner .actions,#people>div,#templates p,#templates .actions{margin-top:12px}
 #owner label{flex:1;min-width:145px}
 #people>div{border-top:1px solid var(--line);padding-top:12px}

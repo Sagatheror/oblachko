@@ -55,6 +55,12 @@ function card(origin,data,template,all) {
   if(sources.length) detail.push(`Оригиналы: ${sources.map(host).join(', ')}`);
   if(owner) detail.push(template?'Шаблон доступен команде':'Нет шаблона для команды');
   if(template?.seed) detail.push('Начальная история загружена');
+  if(template) {
+    const managed=group && data.autoTemplate;
+    detail.push(managed?(TeamMemory.formKey(data)===TeamMemory.formKey(template)?
+      'Автообновление полей включено':'Новый шаблон ожидает синхронизации'):'Свои настройки полей');
+    if(managed && data.templateAt) detail.push('Применён '+new Date(data.templateAt).toLocaleString('ru'));
+  }
   el('.detail').textContent=detail.join(' · ');
   el('.detail').hidden=!detail.length;
   el('.hint').classList.toggle('warn',!write || !!paused);
@@ -73,6 +79,12 @@ function card(origin,data,template,all) {
   el('.publish').hidden=!owner || !group;
   el('.publish').textContent=template?'Сохранить мои поля для команды':'Создать шаблон для команды';
   el('.restore').hidden=!template;
+  el('.pause').hidden=!template || !data.autoTemplate || !group;
+  action(el('.pause'),async()=>{
+    await send('pauseTemplate',{origin});
+    await render();
+    notice('Автообновление приостановлено. Чтобы возобновить, загрузи поля из шаблона.');
+  });
   el('.discard').hidden=!queued;
   const setOpen=open=>{
     if(!open) {
@@ -102,7 +114,7 @@ function card(origin,data,template,all) {
     await render();
   });
   action(el('.restore'),async()=>{
-    if(!confirm(`Заменить поля и роль ${origin} на шаблон «${role(template.group)}»? Личная история сохранится. ${write?'Запись останется включённой.':'Включится чтение из Firebase.'}`)) return;
+    if(!confirm(`Загрузить шаблон «${role(template.group)}» для ${origin} и автоматически применять изменения полей, роли и источников? Личная история сохранится. ${write?'Запись останется включённой.':'Включится чтение из Firebase.'}`)) return;
     await install([origin],write);
   });
   for(const op of ['history','publish']) action(el('.'+op),async()=>{
@@ -119,8 +131,61 @@ function card(origin,data,template,all) {
   return article;
 }
 
+let reportRequest=0;
+const reportPanel=$('dashboard').querySelector('details');
+function clearReport() {
+  reportRequest++;
+  $('reportResult').hidden=true;
+  for(const id of ['reportRows','totals','vendorRanks','reportStatus']) $(id).replaceChildren();
+}
+async function showReport() {
+  clearReport();
+  if(!owner || !reportPanel.open) return;
+  const request=reportRequest;
+  $('reportStatus').textContent='Загружаю отчёт…';
+  try {
+    const {users,vendors}=await send('dashboard',{days:Number($('period').value)});
+    if(request!==reportRequest || !owner) return;
+    const sum=k=>users.reduce((n,u)=>n+u[k],0);
+    $('reportStatus').textContent=`Передано записей: ${sum('saves')}. С результатом проверки: ${sum('checked')}.`;
+    for(const [key,label] of [['warnings','С предупреждениями'],['fixed','Исправлено'],['accepted','Подтверждено пар']]) {
+      const cell=document.createElement('span'),count=document.createElement('b');
+      count.textContent=sum(key);
+      cell.append(label+': ',count);
+      $('totals').append(cell);
+    }
+    for(const u of users) {
+      const tr=document.createElement('tr');
+      for(const value of [u.name,u.cards,u.saves,u.checked?u.warnings:'—',u.checked?u.fixed:'—',u.version||'—',
+        u.at?new Date(u.at).toLocaleString('ru',{dateStyle:'short',timeStyle:'short'}):'—']) {
+        const td=document.createElement('td');
+        td.textContent=value;
+        tr.append(td);
+      }
+      $('reportRows').append(tr);
+    }
+    if(!vendors.length) $('vendorRanks').textContent='За этот период нет записей с предупреждениями.';
+    for(const v of vendors) {
+      const row=document.createElement('div'),label=document.createElement('span'),bar=document.createElement('progress'),n=document.createElement('b');
+      row.className='line';
+      label.textContent=v.name;
+      bar.max=vendors[0].warnings;
+      bar.value=n.textContent=v.warnings;
+      bar.setAttribute('aria-label',v.name);
+      row.append(label,bar,n);
+      $('vendorRanks').append(row);
+    }
+    $('reportResult').hidden=false;
+  } catch(e) {if(request===reportRequest) $('reportStatus').textContent='Отчёт недоступен. '+e.message;}
+}
+reportPanel.ontoggle=showReport;
+$('period').onchange=showReport;
+action('refreshReport',showReport);
 function people(members) {
   owner=!!members;
+  $('dashboard').hidden=!owner;
+  if(!owner) {reportPanel.open=false;clearReport();}
+  else if(reportPanel.open) showReport();
   $('owner').hidden=!owner;
   $('people').replaceChildren();
   for(const [uid,name] of Object.entries(members||{})) {
@@ -271,6 +336,7 @@ action('refresh',async()=>{
 action('install',()=>install([...$('list').querySelectorAll('input:checked')].map(i=>i.value),$('contribute').checked));
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area!=='local') return;
+  if(changes.account) people(null);
   if(changes.account || (changes.teamStatus && !!changes.teamStatus.oldValue?.at!==!!changes.teamStatus.newValue?.at)) init();
   else if(changes.templates || changes.sharedAliases || Object.keys(changes).some(k=>k.startsWith('site:'))) render();
   else if(changes.teamStatus || changes.sharedEntries) chrome.storage.local.get(['teamStatus','sharedEntries','templates']).then(summary);

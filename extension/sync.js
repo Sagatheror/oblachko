@@ -41,18 +41,28 @@ async function exchange(refresh=true) {
       all[k]?.team?.write && all[k].team.uid===session.uid);
     const ops=sites.flatMap(k=>all[k].outbox||[]);
     const sent=new Set(ops.map(op=>op.id));
-    const snapshot=await TeamConnection.exchange(session,ops,all.teamRevision,all.sharedEntries,refresh,all.sharedAliases);
+    const snapshot=await TeamConnection.exchange(session,ops,all.teamRevision,all.sharedEntries,refresh,all.sharedAliases,
+      sites.length?chrome.runtime.getManifest().version:null);
     await ordered(async()=>{
       const changes={...snapshot,teamStatus:{at:Date.now()}};
-      if(sent.size) {
-        // A click or undo may have happened during the request.
-        for(const [k,v] of Object.entries(await local.get(sites))) {
-          if(!v.outbox?.some(op=>sent.has(op.id))) continue;
+      // Re-read after the network round trip to keep concurrent saves and edits.
+      const templates=snapshot.templates||all.templates||[];
+      const keys=refresh?Object.keys(all).filter(k=>k.startsWith('site:')):sites;
+      for(const [k,v] of Object.entries(await local.get(keys))) {
+        if(v.outbox?.some(op=>sent.has(op.id))) {
+          if(v.last?.sharedID && sent.has(v.last.sharedID)) v.last.syncedAt=Date.now();
           v.outbox=v.outbox.filter(op=>!sent.has(op.id));
           changes[k]=v;
         }
+        if(refresh && TeamMemory.follow(v,all.templates?.find(t=>t.origin===k.slice(5)),
+          templates.find(t=>t.origin===k.slice(5)),session.uid)) changes[k]=v;
       }
       await local.set(changes);
+      for(const key of sites) {
+        const last=changes[key]?.last;
+        if(!last?.sharedID || !sent.has(last.sharedID) || !Number.isInteger(last.tab)) continue;
+        chrome.tabs.sendMessage(last.tab,{op:'synced',code:last.code||'',name:last.name,value:last.value},{frameId:0}).catch(()=>{});
+      }
     });
   } catch(e) {
     const {teamStatus}=await local.get('teamStatus');
@@ -68,6 +78,7 @@ function setMode(data,group,write,uid) {
   if(data.outbox?.length && (!write || data.team?.group!==group || data.team?.uid!==uid)) {
     throw Error('Сначала отправь или сбрось очередь.');
   }
+  if(data.team && data.team.group!==group) data.autoTemplate=false;
   data.team={group,write:!!write,uid};
   if(group==='original') {
     data.source='';
@@ -85,9 +96,7 @@ async function installTemplates(m,uid) {
     const key='site:'+origin;
     const data=(await local.get(key))[key] || {rows:[]};
     setMode(data,t.group,m.write,uid);
-    data.config={...t.config,version:Date.now()};
-    data.source=t.source;
-    data.sources=MarkupMemory.sources(t);
+    TeamMemory.applyTemplate(data,t);
     await ensureSite(match);
     changes[key]=data;
   }
@@ -117,6 +126,15 @@ async function settings(m) {
   const {account,teamStatus}=await local.get(['account','teamStatus']);
   if(!account || !teamStatus?.at) throw Error('Войди и обнови общую память.');
   if(m.op==='install') return ordered(()=>installTemplates(m,account.uid));
+  if(m.op==='dashboard') {
+    const s=await C.session();
+    const members=await C.request(s,'members')||{};
+    const [reports,entries]=await Promise.all([C.request(s,'reports'),C.request(s,'team/entries')]);
+    const start=new Date();
+    start.setHours(0,0,0,0);
+    start.setDate(start.getDate()-([1,7,30].includes(m.days)?m.days-1:0));
+    return TeamMemory.dashboard(members,s.uid,entries,reports,m.days===0?0:start.getTime());
+  }
   if(m.op==='forgetAlias') {
     const {sharedAliases}=await local.get('sharedAliases');
     if(!sharedAliases?.some(p=>p.id===m.id)) throw Error('Пара не найдена. Обнови память.');
@@ -157,11 +175,12 @@ async function settings(m) {
     }
     await exchange();
     return;
-  } else if(!['teamSettings','discardTeam'].includes(m.op)) throw Error('Неизвестная команда.');
+  } else if(!['teamSettings','discardTeam','pauseTemplate'].includes(m.op)) throw Error('Неизвестная команда.');
   await ordered(async()=>{
     const data=(await local.get(id))[id];
     if(!data?.config) throw Error('Сначала настрой поля на сайте.');
-    if(m.op==='discardTeam') delete data.outbox;
+    if(m.op==='pauseTemplate') data.autoTemplate=false;
+    else if(m.op==='discardTeam') delete data.outbox;
     else setMode(data,m.group,m.write,account.uid);
     await local.set({[id]:data});
   });

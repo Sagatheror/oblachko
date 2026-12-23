@@ -186,5 +186,64 @@
     summary.uid=all.account?.uid;
     return summary;
   }
-  globalThis.TeamMemory={validate,entry,alias,aliases,merge,index,groups,groupOf,view,originals,template,snapshot,validOrigin,match};
+  function formKey(site) {
+    if(!site?.config) return '';
+    const {path,supplier,markup,code,save}=site.config;
+    return JSON.stringify([site.group??groupOf(site),path,supplier,markup,code,save,M.sources(site)]);
+  }
+  function applyTemplate(site,t) {
+    site.config={...t.config,version:Math.max(Date.now(),(site.config?.version||0)+1)};
+    site.team.group=t.group;
+    site.sources=M.sources(t);
+    site.source=site.sources[0]||'';
+    site.autoTemplate=true;
+    site.templateAt=Date.now();
+  }
+  function follow(site,previous,next,uid) {
+    if(!site?.config || !site.team?.group || site.team.uid!==uid || !next || site.autoTemplate===false) return false;
+    // Older versions did not mark imported templates. Only migrate exact matches.
+    const key=formKey(site);
+    if(!site.autoTemplate && key!==formKey(previous) && key!==formKey(next)) return false;
+    if(key===formKey(next)) {
+      if(site.autoTemplate) return false;
+      site.autoTemplate=true;
+      return true;
+    }
+    if(site.outbox?.length) return false;
+    applyTemplate(site,next);
+    return true;
+  }
+  // Use the full remote journal, not the rolling 100-item prediction cache.
+  // A deleted save has no entry, so its check never contributes to a report.
+  function dashboard(members,owner,entries,reports,since) {
+    const users=new Map(),vendors=new Map();
+    const counts=()=>({saves:0,checked:0,warnings:0,fixed:0,accepted:0});
+    for(const [uid,name] of [...Object.entries(members),[owner,'Владелец']]) {
+      const report=reports?.[uid];
+      users.set(uid,{...counts(),name,codes:new Set(),at:Number.isSafeInteger(report?.at)?report.at:0,
+        version:typeof report?.version==='string'?report.version:''});
+    }
+    for(const [id,row] of Object.entries(entries||{})) {
+      if(!validID(id) || !row || !Number.isSafeInteger(row.at) || row.at<since || !validText(row.name,150)) continue;
+      const user=users.get(row.uid);
+      if(!user) continue;
+      user.saves++;
+      if(row.code) user.codes.add(JSON.stringify([row.group,row.origin,row.code]));
+      const check=reports?.[row.uid]?.checks?.[id];
+      if(!['ok','warn','fixed','accepted'].includes(check)) continue;
+      user.checked++;
+      if(check==='ok') continue;
+      user.warnings++;
+      if(check==='fixed') user.fixed++;
+      if(check==='accepted') user.accepted++;
+      const key=M.key(row.name);
+      const vendor=vendors.get(key)||{name:M.supplier(row.name),warnings:0};
+      vendor.warnings++;
+      vendors.set(key,vendor);
+    }
+    return {users:[...users.values()].map(({codes,...u})=>({...u,cards:codes.size})).sort((a,b)=>b.saves-a.saves),
+      vendors:[...vendors.values()].sort((a,b)=>b.warnings-a.warnings).slice(0,5)};
+  }
+  globalThis.TeamMemory={validate,entry,alias,aliases,merge,index,groups,groupOf,view,originals,template,snapshot,validOrigin,match,
+    formKey,applyTemplate,follow,dashboard};
 })();
