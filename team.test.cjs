@@ -8,6 +8,17 @@ const T=TeamMemory,M=MarkupMemory;
 const config={supplier:'select[id="vendor"]',markup:'input[name="markup"]',
   code:'input[name="code"]',save:'button.save',version:1,path:'/edit/:id'};
 const site={origin:'https://shop.example',config,group:'original'};
+const city='https://orel57.shop.example';
+const sites={['site:'+site.origin]:{config,subdomains:true}};
+assert.equal(T.cityMatch(site.origin),'https://*.shop.example/*');
+assert.equal(T.siteOrigin(city,sites),site.origin);
+assert.equal(T.siteOrigin('https://new-city.shop.example',sites),site.origin);
+assert.equal(T.siteOrigin(city,{['site:'+site.origin]:{config}}),city);
+assert.equal(T.siteOrigin(city,{...sites,['site:'+city]:{config}}),city);
+for(const origin of ['https://shop.example.invalid','https://badshop.example','https://orel.shop-alt.example',
+    'https://orel.shop.example:8080','http://orel.shop.example']) assert.equal(T.siteOrigin(origin,sites),origin);
+for(const origin of ['https://localhost','https://127.0.0.1','https://example','https://shop.example:444','http://shop.example'])
+  assert.equal(T.cityMatch(origin),'');
 const data={rows:[]};
 for(let i=0;i<10;i++) M.record(data,'Пример',20,'001');
 const template=T.template({...site,seed:T.snapshot(data)});

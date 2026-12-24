@@ -24,6 +24,31 @@
     const url=new URL(origin);
     return `${url.protocol}//${url.hostname}/*`;
   }
+  // Only a configured HTTPS site can share settings. Never infer ownership
+  // by taking the last two components of an arbitrary hostname.
+  function cityMatch(origin) {
+    if(!validOrigin(origin)) return '';
+    const {protocol,hostname,port}=new URL(origin);
+    if(protocol!=='https:' || port || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(hostname)) return '';
+    return `https://*.${hostname}/*`;
+  }
+  function parentSites(origin) {
+    if(!cityMatch(origin)) return [];
+    const parts=new URL(origin).hostname.split('.');
+    const parents=[];
+    while(parts.length>2) {
+      parts.shift();
+      parents.push('https://'+parts.join('.'));
+    }
+    return parents;
+  }
+  function siteOrigin(origin,all) {
+    if(all['site:'+origin]?.config) return origin;
+    return parentSites(origin).find(parent=>{
+      const site=all['site:'+parent];
+      return site?.config && site.subdomains===true;
+    })||origin;
+  }
   // Only accept the simple selectors produced by identify() in page.js.
   const selector=/^[a-z][\w-]*(?:\.(?:[\w\u0080-\uFFFF-]|\\[a-f0-9]{1,6} |\\[^\r\n])+|\[(?:name|data-testid|id|aria-label|placeholder|title|type)="(?:[^"\\\r\n]|\\[^\r\n])+"\])?$/;
   function template(t) {
@@ -245,5 +270,5 @@
       vendors:[...vendors.values()].sort((a,b)=>b.warnings-a.warnings).slice(0,5)};
   }
   globalThis.TeamMemory={validate,entry,alias,aliases,merge,index,groups,groupOf,view,originals,template,snapshot,validOrigin,match,
-    formKey,applyTemplate,follow,dashboard};
+    formKey,applyTemplate,follow,dashboard,cityMatch,parentSites,siteOrigin};
 })();

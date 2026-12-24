@@ -75,4 +75,5 @@ $('check').onclick = async ()=>{
     $('status').textContent = 'Проверка не удалась. '+e.message;
   } finally { busy(false); }
 };
-render().catch(e=>{fail(e.message);busy(false);});
+if(location.hash==='#check') $('check').click();
+else render().catch(e=>{fail(e.message);busy(false);});

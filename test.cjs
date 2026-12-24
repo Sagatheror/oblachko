@@ -6,7 +6,7 @@ const profile = path.join(temp,'profile');
 const dir = path.join(temp,'extension');
 fs.cpSync(path.join(__dirname,'extension'),dir,{recursive:true});
 const manifest = require(path.join(dir,'manifest.json'));
-manifest.host_permissions = ['https://a.example/*','https://b.example/*','https://c.example/*'];
+manifest.host_permissions = ['https://*.a.example/*','https://*.b.example/*','https://c.example/*'];
 fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
 // Exercise the real service worker, storage, permissions and UI against a
 // temporary in-memory Firebase endpoint. Never send test cards to production.
@@ -139,7 +139,9 @@ async function exercise(ctx,popup) {
     <input name="markup" value="30">
     <input name="code" value="00127">
     <button id="submit" onclick="window.saved=true">Сохранить</button>`}));
-  const store = (origin)=>popup.evaluate(async origin=>(await chrome.storage.local.get('site:'+origin))['site:'+origin],origin);
+  // Read through a stable extension page while the popup reloads after edits.
+  let storagePage=popup;
+  const store = (origin)=>storagePage.evaluate(async origin=>(await chrome.storage.local.get('site:'+origin))['site:'+origin],origin);
   async function until(fn) {
     const start = Date.now();
     while(!await fn()) {
@@ -206,8 +208,12 @@ async function exercise(ctx,popup) {
   await until(async()=> (await text(b)).includes('Копия отличается'));
   assert((await send({op:'undo',origin:originA,at:(await store(originA)).last.at})).ok);
   await until(async()=> !(await text(b)).includes('Копия отличается'));
-  await popup.locator('#check').click();
-  await until(async()=>await popup.locator('#check').isEnabled());
+  const updatesPage=ctx.waitForEvent('page',{timeout:3500});
+  await popup.locator('#manage').click();
+  const updates=await updatesPage;
+  await updates.waitForSelector('#check:enabled');
+  await until(async()=>!!(await updates.textContent('#heading')));
+  await updates.close();
   assert.equal(await popup.locator('#error').textContent(),'');
   const live = await popup.evaluate(async()=> (await chrome.storage.local.get('release')).release);
   console.log('Live check:',live);
@@ -215,6 +221,7 @@ async function exercise(ctx,popup) {
   team.setDefaultTimeout(5000);
   team.on('dialog',d=>d.accept());
   await team.goto(popup.url().replace('popup.html','team.html')+'#site='+encodeURIComponent(originB));
+  storagePage=team;
   async function login(name) {
     await team.fill('#email',name+'@example.com');
     await team.fill('#password','example-only');
@@ -251,10 +258,11 @@ async function exercise(ctx,popup) {
     chrome.tabs.query=async()=>[{url:origin+'/edit/123'}];
     try {await init();} finally {chrome.tabs.query=query;}
   },originB);
-  assert.match(await popup.textContent('#connection'),/Копии · Только чтение/);
-  assert.match(await popup.textContent('#rows'),/в этой группе Firebase пока нет записей/i);
+  assert.match(await popup.textContent('#description'),/Копии/);
+  assert.match(await popup.textContent('#connection'),/Только чтение/);
+  assert.match(await popup.textContent('#rows'),/у команды пока нет записей/i);
   if(process.env.OBL_PREVIEW) {
-    await popup.setViewportSize({width:365,height:640});
+    await popup.setViewportSize({width:400,height:600});
     await popup.screenshot({path:path.join(process.env.OBL_PREVIEW,'popup.png'),fullPage:true});
     await team.setViewportSize({width:980,height:940});
     await team.screenshot({path:path.join(process.env.OBL_PREVIEW,'team.png'),fullPage:true});
@@ -313,7 +321,10 @@ async function exercise(ctx,popup) {
   await until(async()=>(await text(a)).includes('Проверь наценку'));
   assert((await text(a)).includes('Общая статистика'));
   await preview(a,'warn');
-  await a.mouse.click(moved.x,moved.y);
+  await a.bringToFront();
+  await a.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const warning=await position(a);
+  await a.mouse.click(warning.x,warning.y);
   await until(async()=>(await text(a)).includes('Проверь наценку · Показать подробности'));
   assert(!(await text(a)).includes('Наценка в норме'));
   await a.locator('[name=markup]').fill('30');
@@ -347,6 +358,10 @@ async function exercise(ctx,popup) {
   await b.locator('[name=markup]').fill('30');
   await until(async()=> (await text(b)).includes('Копия совпадает'));
   await b.locator('#submit').click();
+  await until(async()=>{
+    const last=(await store(originB)).last;
+    return last?.value===30 && last.syncedAt;
+  });
   await until(async()=> (await text(b)).includes('Записано в Firebase'));
   assert((await store(originB)).last.syncedAt);
   console.log('Shared settings, training and card sync passed');
@@ -376,6 +391,65 @@ async function exercise(ctx,popup) {
   await until(async()=> (await store(originB)).autoTemplate===true);
   assert.equal((await store(originB)).config.save,'button[id="submit"]');
   console.log('Live template sync, pause and restore passed');
+  const cityA='https://orel57.a.example',cityB='https://orel.b.example';
+  const card=await ctx.newPage();
+  async function showPopup(url) {
+    await popup.reload();
+    await popup.evaluate(async url=>{
+      const query=chrome.tabs.query;
+      const tab=(await query({})).find(t=>t.url===url);
+      chrome.tabs.query=async()=>[tab||{url}];
+      try {await init();} finally {chrome.tabs.query=query;}
+    },url);
+  }
+  for(const [city,root] of [[cityA,originA],[cityB,originB]]) {
+    await card.goto(city+'/edit/123');
+    await showPopup(card.url());
+    assert.match(await popup.textContent('#state'),/Город ещё не подключён/);
+    if(city===cityA) await preview(popup,'city');
+    await Promise.all([popup.waitForEvent('load',{timeout:4500}),popup.click('#enableCities',{timeout:3000})]);
+    await until(async()=>!!(await store(root)).subdomains);
+    await until(async()=> (await text(card)).includes('Облачко'));
+    await card.locator('[name=code]').fill('00771');
+    if(city===cityB) {
+      await card.locator('[name=markup]').fill('31');
+      await until(async()=> (await text(card)).includes('Копия отличается'));
+    }
+    await card.locator('#submit').click();
+    await until(async()=> (await store(root)).last?.code==='00771' && !(await store(root)).outbox.length);
+    assert.equal(await store(city),undefined);
+    await showPopup(card.url());
+    assert.match(await popup.textContent('#state'),city===cityA?/Проверка работает/:/Копия отличается/);
+    assert.match(await popup.textContent('#code'),/00771/);
+    if(city===cityB) await preview(popup,'city-enabled');
+  }
+  await card.goto('https://new-city.b.example/edit/575');
+  await card.locator('[name=code]').fill('00771');
+  await until(async()=> (await text(card)).includes('Копия совпадает'));
+  await showPopup(card.url());
+  assert.equal(await popup.textContent('#state'),'Проверка работает');
+  await preview(popup,'city-match');
+  // The headless fixture uses required host permissions. Simulate only the
+  // permission removal; verify that the actual registration is torn down.
+  await worker.evaluate(()=>{
+    chrome.permissions.remove=async ({origins})=>{
+      if(origins.length!==1 || origins[0]!=='https://*.b.example/*') throw Error('Wrong permission');
+      return true;
+    };
+  });
+  assert((await send({op:'cities',origin:originB,enable:false})).ok);
+  assert.equal((await store(originB)).last.code,'00771');
+  assert.equal((await store(originB)).subdomains,false);
+  await until(async()=>!(await text(card)).includes('Копия совпадает'));
+  await card.reload();
+  assert(!(await text(card)).includes('Облачко'));
+  await showPopup(b.url());
+  await popup.click('#cityTitle');
+  await Promise.all([popup.waitForEvent('load',{timeout:4500}),popup.click('#enableCities')]);
+  await until(async()=>!!(await store(originB)).subdomains);
+  await until(async()=> (await text(card)).includes('Облачко'));
+  await card.close();
+  console.log('City permission, live attachment, shared originals and copy history passed');
   // Recreate old Select2 templates with a per-load ID, a removal control
   // and a save button whose class is also used for other actions.
   const originC='https://c.example';
@@ -410,7 +484,7 @@ async function exercise(ctx,popup) {
   await team.waitForSelector('#reportResult:visible');
   const employee=team.locator('#reportRows tr').filter({hasText:'Тест'});
   const results=await employee.locator('td').allTextContents();
-  assert.deepEqual(results.slice(1,6),['2','3','2','1',manifest.version]);
+  assert.deepEqual(results.slice(1,6),['4','5','3','1',manifest.version]);
   assert.notEqual(results[6],'—');
   assert.match(await team.textContent('#vendorRanks'),/Авиатор/);
   if(process.env.OBL_PREVIEW) await team.locator('#dashboard').screenshot({path:path.join(process.env.OBL_PREVIEW,'dashboard.png')});

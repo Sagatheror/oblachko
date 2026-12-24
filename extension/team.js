@@ -51,6 +51,7 @@ function card(origin,data,template,all) {
   el('.badge').textContent=paused?(queued?'В очереди':'Ошибка связи'):write?'Запись включена':group?'Только чтение':'Только локально';
   el('.badge').classList.add(paused?'pending':mode);
   const detail=[];
+  if(data.subdomains) detail.push('Единые настройки для всех городов');
   const sources=MarkupMemory.sources(data);
   if(sources.length) detail.push(`Оригиналы: ${sources.map(host).join(', ')}`);
   if(owner) detail.push(template?'Шаблон доступен команде':'Нет шаблона для команды');

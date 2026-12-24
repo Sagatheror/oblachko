@@ -3,7 +3,7 @@
   globalThis.oblachkoActive = true;
   const demo = ['file:', 'chrome-extension:'].includes(location.protocol);
   const M = MarkupMemory;
-  const storeKey = 'site:' + location.origin;
+  let storeKey = 'site:' + location.origin, pickOrigin;
   const route = () => location.pathname.replace(/\/\d+(?=\/|$)/g, '/:id').replace(/\/$/, '');
   const fields = 'input,select,textarea,[contenteditable=true],[role=combobox],.select2-selection__rendered,.select2-chosen,.chosen-single,.filter-option-inner-inner';
   const buttons = 'button,input[type=submit],input[type=button],input[type=image],a,[role=button],[onclick]';
@@ -633,7 +633,7 @@
     const [supplier,markup,code,save] = picking;
     const config = {supplier,markup,code,save,path:route(),version:Date.now()};
     try {
-      const result = await chrome.runtime.sendMessage({op:'configure',config});
+      const result = await chrome.runtime.sendMessage({op:'configure',config,origin:pickOrigin});
       if (result?.error) throw Error(result.error);
       data = (await chrome.storage.local.get(storeKey))[storeKey];
       opened = true;
@@ -734,8 +734,9 @@
     chrome.runtime.onMessage.addListener((m,_,reply) => {
       if(m.op==='diagnose') {
         const issues=[];
-        const valid=!!current(issues);
-        reply({valid,issues});
+        const state=current(issues);
+        const status=state && M.status(state,!!M.sources(data).length || data.team?.group==='copy',error);
+        reply({valid:!!state,issues,warning:status?.mood==='warn'?status.title:''});
         return;
       }
       if(m.op==='synced') {
@@ -747,6 +748,7 @@
         return;
       }
       if (m.op !== 'pick') return;
+      pickOrigin=m.origin;
       beginPick();
       reply(true);
     });
@@ -754,8 +756,9 @@
     async function refresh() {
       const rev = ++revision;
       const all = await chrome.storage.local.get(null);
-      const local=all[storeKey];
       if (rev !== revision) return;
+      storeKey='site:'+TeamMemory.siteOrigin(location.origin,all);
+      const local=all[storeKey];
       data = local;
       connection=local?.team?.group && all.teamStatus?.error || '';
       team = local?.config && globalThis.TeamMemory && TeamMemory.groupOf(local) ? TeamMemory.view(all) : null;

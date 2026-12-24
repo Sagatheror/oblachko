@@ -4,67 +4,133 @@
 <title>Облачко</title>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;padding:16px;width:365px;background:#f4f7fb;color:#192f47;font:14px/1.45 "Segoe UI",sans-serif}
-  header{display:flex;align-items:center;gap:10px;font-weight:700;font-size:21px}
-  header img{width:36px;height:36px}
-  p{color:#4b6176;margin:10px 0}
-  section{padding:15px;background:white;border:1px solid #dce5eb;border-radius:17px;margin:12px 0;overflow-wrap:anywhere}
-  button{font:600 14px "Segoe UI";cursor:pointer;color:#115e59;background:#e1f3ef;border:0;border-radius:10px;padding:10px;width:100%;margin:4px 0}
-  button:hover{filter:brightness(.94)}
-  #team{background:#12675f;color:white}
-  #site{font-size:17px}
-  #connection{color:#88500f;background:#fff2db;border-radius:10px;padding:10px;margin:9px 0;font-size:13px}
-  #connection:empty{display:none}
-  #connection.write{background:#e4f5ef;color:#09685f}
-  #connection strong{display:block;margin-bottom:3px}
-  #pair{margin-top:8px}
-  summary{cursor:pointer;color:#115e59;font-weight:600;padding:6px 0}
-  #check{width:auto;margin:0 0 0 auto;padding:8px 10px;font-size:12px}
-  #demo{background:transparent;font-size:13px;margin:0;padding:6px}
-  #rows b{display:block}
-  #release{background:#fff0d9;color:#904013}
-  #version{margin:8px 0}
-  #error{color:#a53627}
-  #clear,#stop{font-size:13px;color:#8a4646;background:transparent}
-  small{display:block;color:#567084;font-size:12px}
-  #rows{max-height:140px;overflow:auto}
-  #rows div{border-top:1px solid #eee;padding:6px 0}
-  #sources{max-height:160px;overflow:auto;margin:6px 0}
+  [hidden]{display:none!important}
+  body{margin:0;width:400px;padding:0 16px 10px;background:#f4f7fa;color:#172f46;font:14px/1.4 "Segoe UI",sans-serif;overflow-wrap:anywhere}
+  button,summary{font:inherit;color:inherit;cursor:pointer}
+  button{border:0;background:none;padding:0;color:#09685e;font-weight:600}
+  button:hover,summary:hover{background:#edf6f5}
+  button:disabled{opacity:.6;cursor:progress}
+  :focus-visible{outline:3px solid #4983c9;outline-offset:1px}
+  header,.line,.item,summary{display:flex;align-items:center;gap:9px}
+  header{height:58px;font-size:19px;letter-spacing:-.4px}
+  header img{width:29px;height:29px}
+  header button,#demo{font-size:13px;border-radius:8px;padding:7px 8px}
+  header button{margin-left:auto}
+  #release{background:#ffe5bd;color:#77390c}
+  small,p{font-size:13px;line-height:1.4;color:#536980;letter-spacing:normal}
+  small{display:block;font-weight:400}
+  p{margin:5px 0 10px}
+  section{border:1px solid #dce5eb;background:white;border-radius:16px;margin-bottom:10px;overflow:hidden}
+  #status{padding:15px 16px;background:linear-gradient(115deg,#e1f6ef,#e6f4fb);border-color:#cfe6e2}
+  #status.wait{background:#fff3dc;border-color:#efdfc0}
+  #status.idle{background:#e8f1fb;border-color:#d6e5f5}
+  #state{font-size:13px;font-weight:650;color:#086356;display:flex;align-items:center;gap:7px}
+  #state:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+  .wait #state{color:#95530c}.idle #state{color:#325d91}
+  #face{float:right;position:relative;width:74px;height:52px;margin:0 -3px 4px 8px;background:url(cloud3d.png) center/contain no-repeat;filter:drop-shadow(0 3px 4px #27579420)}
+  #face svg{position:absolute;top:21px;left:22px;width:30px;color:#234260}
+  .wait #smile,.idle #smile{display:none}
+  #flat,#frown{display:none}.wait #frown,.idle #flat{display:block}
+  h1{font-size:21px;letter-spacing:-.45px;margin:3px 0 6px;line-height:1.24}
+  #info,#description,#connection{font-size:13px}
+  #info,#description{color:#38556b;clear:both}
+  #connection:not(:empty){border-top:1px solid #1c546522;padding-top:9px;margin-top:10px}
+  #connection b{display:block}
+  #connection.warn,#error{color:#963f24}
+  #error:not(:empty){background:#ffebe6;padding:10px;border-radius:10px;margin-bottom:10px}
+  .action{background:#e1f3ef;border-radius:10px;padding:9px 10px;margin:5px 0;width:100%}
+  .action:hover{background:#c9ebe5}
+  .primary{background:#0e6a60;color:white}.primary:hover{background:#06594f}
+  #cities{padding:11px 15px}
+  #cities[open] summary{margin-bottom:8px}
+  #cities summary{padding:0;color:#09685e}
+  #cities[open]{border-color:#a6cdc8}
+  #cities p{margin:0 0 5px}
+  #cities button{margin-bottom:0}
+  #recent{padding:13px 15px;justify-content:space-between}
+  #last{display:block;margin:2px 0}
+  #undo{flex:none;padding:6px;border-radius:7px;font-size:13px}
+  .item,summary{width:100%;text-align:left;padding:12px 14px;list-style:none;color:#172f46;gap:12px;font-weight:650}
+  summary::-webkit-details-marker{display:none}
+  .item svg,summary svg{width:21px;height:21px;flex:none;color:#0d7368}
+  svg{stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .item:after,summary:after{content:"";width:7px;height:7px;flex:none;border:solid #698497;border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 4px 0 auto}
+  details[open] summary:after{transform:rotate(45deg)}
+  details{border-top:1px solid #e6ecf1}
+  .inside{padding:0 15px 12px}
   #sources label{display:flex;align-items:center;gap:7px;cursor:pointer;padding:6px 0}
-  #sources input{flex:none;accent-color:#12675f;width:16px;height:16px}
+  #sources input{flex:none;accent-color:#12675f;width:17px;height:17px}
+  #rows div,#pair{border-top:1px solid #e6ecf1;padding:9px 0}
+  #rows b{display:block}
+  .danger{color:#973f37;font-size:13px;background:none}
+  .danger:hover{background:#fff1ee}
+  footer{text-align:center}
 </style>
-<header><img src="cloud48.png" alt="">Облачко<button id="check">Проверить обновления</button></header>
-  <small id="version"></small>
-  <button id="manage">Настроить обновления</button>
-<button id="release" hidden></button>
-<section>
-  <strong id="site"></strong>
+<header>
+  <img src="cloud48.png" alt=""><b>Облачко</b><small id="version"></small>
+  <button id="manage">Обновления ↗</button>
+  <button id="release" hidden></button>
+</header>
+<section id="status" class="idle" role="status">
+  <span id="face" aria-hidden="true"><svg viewBox="0 0 30 18"><g fill="currentColor"><ellipse cx="5" cy="5" rx="1.5" ry="2.5"/><ellipse cx="25" cy="5" rx="1.5" ry="2.5"/></g><path id="smile" d="M10 10Q15 17 20 10"/><path id="flat" d="M12 12h6"/><path id="frown" d="M10 14Q15 8 20 14"/></svg></span>
+  <div id="state">Нет рабочего сайта</div>
+  <h1 id="site">Открой карточку товара</h1>
+  <div id="info">Здесь появятся настройки и подсказки для этого сайта.</div>
+  <div id="description"></div>
   <div id="connection"></div>
-  <button id="team">Общая память · Firebase</button>
-  <details id="settings" open>
-  <summary>Поля и сверка по коду 1С</summary>
-  <p id="info">Открой карточку товара на сайте.</p>
-  <button id="setup" hidden>Выбрать поля и кнопку</button>
-  <div id="pair" hidden>
-    <strong>Оригиналы для сверки по коду 1С</strong>
-    <div id="sources"></div>
-    <small>На сайте копий отметь один или несколько источников. Если код есть на обоих, достаточно совпадения с одним из них.</small>
-    <button id="applySources">Сохранить источники</button>
-    <small>Для передачи списка коллегам обнови шаблон сайта копий.</small>
-  </div>
-  <button id="stop" hidden>Отключить на этом сайте</button>
+</section>
+<div id="error" role="alert"></div>
+<section id="cityBox" hidden>
+  <details id="cities" style="border:0">
+  <summary id="cityTitle">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+    Подключить все города
+  </summary>
+  <p id="scope"></p>
+  <button class="action" id="enableCities">Подключить все города</button>
   </details>
-  <div id="error" role="alert"></div>
 </section>
-<section id="history" hidden>
-  <strong>История на этом устройстве</strong>
-  <p id="last"></p>
-  <button id="undo">Отменить последнюю запись</button>
-  <div id="rows"></div>
-  <button id="clear">Очистить локальную историю сайта</button>
+<section class="line" id="recent" hidden>
+  <div><small>Последняя запись</small><b id="last"></b><small id="code"></small></div>
+  <button id="undo">Отменить</button>
 </section>
-<small>Подсказки после 10 записей, если одно значение встречается хотя бы в 85 % случаев.</small>
-<button id="demo">Открыть пример с «Авиатором»</button>
+<section>
+  <button id="team" class="item">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg>
+    <span><span id="teamTitle">Общая память</span><small id="teamHint">Вход, сайты команды и режим записи</small></span>
+  </button>
+  <details id="settings" hidden>
+    <summary>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+      <span>Поля и сверка по коду 1С<small id="settingsHint">Выбор полей и сайтов с оригиналами</small></span>
+    </summary>
+    <div class="inside">
+      <p id="fieldsHint">Выбери поставщика, наценку, код 1С и кнопку сохранения в карточке товара.</p>
+      <button class="action" id="setup">Выбрать поля и кнопку</button>
+      <div id="pair" hidden>
+        <b>С чем сравнивать копии?</b>
+        <p>Отметь сайты с оригиналами. Достаточно совпадения с одним из них.</p>
+        <div id="sources"></div>
+        <button class="action" id="applySources">Сохранить источники</button>
+      </div>
+      <p id="auto" hidden>Ручной выбор полей или источников приостановит обновление шаблона команды.</p>
+      <button class="action" id="disableCities" hidden>Отключить города</button>
+      <button class="action danger" id="stop" hidden>Отключить сайт</button>
+    </div>
+  </details>
+  <details id="history" hidden>
+    <summary>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>
+      <span>История на устройстве<small id="historyHint"></small></span>
+    </summary>
+    <div class="inside">
+      <p>Учитывается нажатие «Сохранить», даже если сайт отклонил изменения. Подсказка о наценке появится после 10 записей при совпадении от 85 %.</p>
+      <div id="rows"></div>
+      <button class="action danger" id="clear" hidden>Очистить историю на устройстве</button>
+    </div>
+  </details>
+</section>
+<footer><button id="demo">Как это работает? Открыть пример ↗</button></footer>
 <script src="core.js"></script>
 <script src="releases.js"></script>
 <script src="memory.js"></script>

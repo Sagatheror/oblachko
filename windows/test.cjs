@@ -14,13 +14,14 @@ async function browser() {
   // public ZIP and use its actual helper and GitHub release check.
   const manifest=path.join(target,'manifest.json');
   const prior=process.env.OBL_PREVIOUS;
-  const release=process.env.OBL_RELEASE||'1.6.0';
+  const release=process.env.OBL_RELEASE||'1.7.1';
+  const previousVersion=process.env.OBL_PREVIOUS_VERSION||'1.7.1';
   let helper=setup;
   if(prior) {
     const previous=path.resolve(prior);
     fs.rmSync(target,{recursive:true});
-    exec('tar',['-xf',path.join(previous,'oblachko-1.6.0.zip'),'-C',root,'extension']);
-    helper=path.join(previous,'Oblachko-Setup-1.6.0.exe');
+    exec('tar',['-xf',path.join(previous,`oblachko-${previousVersion}.zip`),'-C',root,'extension']);
+    helper=path.join(previous,`Oblachko-Setup-${previousVersion}.exe`);
   } else {
     const old=JSON.parse(fs.readFileSync(manifest,'utf8'));
     old.version='1.5.0';
@@ -47,7 +48,7 @@ async function browser() {
     const url=`chrome-extension://${id}/updates.html`;
     await p.goto(url);
     const status=await p.evaluate(()=>chrome.runtime.sendNativeMessage('ru.oblachko.update.'+chrome.runtime.id,{op:'status'}));
-    assert.deepEqual(status,{ok:true,version:prior?'1.6.0':'1.5.0'});
+    assert.deepEqual(status,{ok:true,version:prior?previousVersion:'1.5.0'});
     console.log('Native messaging connected');
     await p.evaluate(async version=>{
       await chrome.storage.local.set({'site:https://example.org':{rows:[{name:'Test',list:[30]}],source:'https://test.example'},

@@ -57,16 +57,43 @@ async function schedule() {
   if (!release || Date.now()-release.checked > 3600000 || release.local!==current) await check();
 }
 const scriptsJS = ['core.js','releases.js','memory.js','page.js'];
-async function ensureSite(match) {
+async function ensureSite(match,exclude) {
   const scripts = await chrome.scripting.getRegisteredContentScripts();
   const entry = scripts.find(s=>s.matches.includes(match));
   if (!entry) {
     await chrome.scripting.registerContentScripts([{
       id:'site-'+crypto.randomUUID(),matches:[match],js:scriptsJS,
-      runAt:'document_start',persistAcrossSessions:true
+      runAt:'document_start',persistAcrossSessions:true,...(exclude?{excludeMatches:[exclude]}:{})
     }]);
   } else if (entry.js.join()!==scriptsJS.join()) {
     await chrome.scripting.updateContentScripts([{id:entry.id,js:scriptsJS}]);
+  }
+}
+async function removeSite(match) {
+  const scripts=await chrome.scripting.getRegisteredContentScripts();
+  const ids=scripts.filter(s=>s.matches.includes(match)).map(s=>s.id);
+  if(ids.length) await chrome.scripting.unregisterContentScripts({ids});
+  await chrome.permissions.remove({origins:[match]});
+}
+async function cities(origin,data,enable) {
+  const pattern=TeamMemory.cityMatch(origin);
+  if(!pattern || !data.config) throw Error('Сначала настрой основной сайт.');
+  if(enable) {
+    if(!await chrome.permissions.contains({origins:[pattern]})) throw Error('Разреши доступ к поддоменам.');
+    await ensureSite(pattern,TeamMemory.match(origin));
+  }
+  data.subdomains=enable;
+  await chrome.storage.local.set({['site:'+origin]:data});
+  if(!enable) return removeSite(pattern);
+  await attachTabs(origin,pattern);
+}
+async function attachTabs(origin,pattern) {
+  const tabs=await chrome.tabs.query({url:pattern});
+  for(const tab of tabs) {
+    if(!tab.url) continue;
+    const actual=new URL(tab.url).origin;
+    if(actual!==origin && !TeamMemory.parentSites(actual).includes(origin)) continue;
+    await chrome.scripting.executeScript({target:{tabId:tab.id},files:scriptsJS}).catch(()=>{});
   }
 }
 async function restoreSites() {
@@ -75,6 +102,8 @@ async function restoreSites() {
     if (!k.startsWith('site:') || !v?.config || !TeamMemory.validOrigin(k.slice(5))) continue;
     const match = TeamMemory.match(k.slice(5));
     if (await chrome.permissions.contains({origins:[match]})) await ensureSite(match);
+    const pattern=v.subdomains && TeamMemory.cityMatch(k.slice(5));
+    if(pattern && await chrome.permissions.contains({origins:[pattern]})) await ensureSite(pattern,match);
   }
 }
 chrome.runtime.onInstalled.addListener(schedule);
@@ -96,6 +125,7 @@ const teamPage=chrome.runtime.getURL('team.html');
 chrome.runtime.onInstalled.addListener(()=>{
   pending = pending.then(restoreSites).catch(e=>console.warn(e.message));
 });
+chrome.runtime.onStartup.addListener(()=>ordered(restoreSites).catch(e=>console.warn(e.message)));
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // Internal release commands do not depend on the active tab or sender URL.
   const task = message.op==='checkRelease' ? check() :
@@ -112,14 +142,25 @@ async function handle(m, sender) {
     if (Releases.offer(release,current)) await chrome.tabs.create({url:updatesPage});
     return;
   }
-  const origin = popup ? m.origin : URL.canParse(sender.url) ? new URL(sender.url).origin : '';
-  if (!TeamMemory.validOrigin(origin) || (!popup && sender.frameId !== 0)) throw Error('Открой рабочий сайт.');
+  const actual = popup ? m.origin : URL.canParse(sender.url) ? new URL(sender.url).origin : '';
+  if (!TeamMemory.validOrigin(actual) || (!popup && sender.frameId !== 0)) throw Error('Открой рабочий сайт.');
   const store = chrome.storage.local;
+  // Content scripts cannot choose the site whose history they modify.
+  const keys=[actual,...TeamMemory.parentSites(actual)].map(o=>'site:'+o);
+  const sites=await store.get(keys);
+  const origin=popup?actual:TeamMemory.siteOrigin(actual,sites);
   const id = 'site:' + origin;
-  const data = (await store.get(id))[id] || {rows: []};
+  const data = sites[id] || {rows: []};
+  if(popup && m.op==='cities') return cities(origin,data,m.enable===true);
+  if(popup && m.op==='restoreAccess' && data.config) {
+    const pattern=TeamMemory.match(origin);
+    if(!await chrome.permissions.contains({origins:[pattern]})) throw Error('Нет доступа к сайту.');
+    await ensureSite(pattern);
+    return attachTabs(origin,pattern);
+  }
   if (m.op === 'configure' && !popup) {
-    const url = new URL(origin);
-    const match = `${url.protocol}//${url.hostname}/*`;
+    if(m.origin!==undefined && m.origin!==origin) throw Error('Сайт изменился. Открой меню заново.');
+    const match = TeamMemory.match(origin);
     if (!await chrome.permissions.contains({origins:[match]})) throw Error('Разреши доступ к сайту.');
     await ensureSite(match);
     data.config = m.config;
@@ -189,19 +230,19 @@ async function handle(m, sender) {
     delete data.copies;
   } else if (m.op === 'disconnect' && popup) {
     if(data.outbox?.length) throw Error('Сначала отправь или сбрось очередь общей памяти.');
+    const pattern=data.subdomains && TeamMemory.cityMatch(origin);
+    delete data.subdomains;
     delete data.config;
     delete data.source;
     delete data.sources;
     delete data.team;
     await store.set({[id]:data});
-    const match = new URL(origin).protocol + '//' + new URL(origin).hostname + '/*';
+    if(pattern) await removeSite(pattern);
+    const match = TeamMemory.match(origin);
     const all = await store.get(null);
     if (!Object.keys(all).some(k => k.startsWith('site:') && all[k]?.config &&
       TeamMemory.validOrigin(k.slice(5)) && TeamMemory.match(k.slice(5))===match)) {
-      const scripts = await chrome.scripting.getRegisteredContentScripts();
-      const ids = scripts.filter(s => s.matches.includes(match)).map(s => s.id);
-      if (ids.length) await chrome.scripting.unregisterContentScripts({ids});
-      await chrome.permissions.remove({origins:[match]});
+      await removeSite(match);
     }
     return;
   } else throw Error('Открой настроенную страницу.');

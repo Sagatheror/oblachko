@@ -106,11 +106,8 @@ async function installTemplates(m,uid) {
   // Content script registrations only affect future navigations. Attach to
   // open cards too; page.js guards against registering its listeners twice.
   for(const origin of m.origins) {
-    const tabs=await chrome.tabs.query({url:TeamMemory.match(origin)});
-    for(const tab of tabs) {
-      if(!tab.url || new URL(tab.url).origin!==origin) continue;
-      await chrome.scripting.executeScript({target:{tabId:tab.id},files:scriptsJS}).catch(()=>{});
-    }
+    const pattern=changes['site:'+origin].subdomains && TeamMemory.cityMatch(origin);
+    await attachTabs(origin,pattern||TeamMemory.match(origin));
   }
 }
 async function settings(m) {
