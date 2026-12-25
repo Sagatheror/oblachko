@@ -12,7 +12,8 @@ fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
 // temporary in-memory Firebase endpoint. Never send test cards to production.
 function fakeFirebase() {
   const live=globalThis.fetch;
-  const accounts={},members={},reports={},team={entries:{},templates:{},aliases:{}};
+  const accounts={},members={},reports={},activity={},team={entries:{},templates:{},aliases:{}};
+  globalThis.rejectNextWrite=false;
   globalThis.publishTestButton=(origin,save)=>{
     for(const [id,raw] of Object.entries(team.templates)) {
       const t=JSON.parse(raw);
@@ -42,16 +43,31 @@ function fakeFirebase() {
     }
     if(!u.hostname.endsWith('.firebasedatabase.app')) return live(url,options);
     const uid=u.searchParams.get('auth'),owner=uid==='owner',path=u.pathname;
-    if(!accounts[uid] || (!owner && (!members[uid] || path==='/members.json' || path==='/reports.json'))) {
+    if(!accounts[uid] || (!owner && (!members[uid] || ['/members.json','/reports.json','/activity.json'].includes(path)))) {
       return new Response(null,{status:401});
     }
     if(options.method==='PATCH') {
+      if(globalThis.rejectNextWrite && path==='/.json') {
+        globalThis.rejectNextWrite=false;
+        return new Response(null,{status:403});
+      }
       const changes=JSON.parse(options.body);
       if(path==='/members.json') Object.assign(members,changes);
       else if(path===`/reports/${uid}.json`) {
         for(const [k,v] of Object.entries(changes)) writeReport(uid,k,v);
       } else for(let [k,v] of Object.entries(changes)) {
         if(path==='/.json') {
+          if(k.startsWith('members/') && owner) {
+            if(v===null) delete members[k.slice(8)];
+            else members[k.slice(8)]=v;
+            continue;
+          }
+          if(k.startsWith('activity/')) {
+            const id=k.slice(9);
+            if(!v || v.uid!==uid || !v.at || !v.detail || (activity[id] && JSON.stringify(activity[id])!==JSON.stringify(v))) throw Error('Invalid event');
+            activity[id]=v;
+            continue;
+          }
           if(k.startsWith('reports/'+uid+'/')) {writeReport(uid,k.slice(('reports/'+uid+'/').length),v);continue;}
           if(!k.startsWith('team/')) throw Error('Unexpected multi-path write');
           k=k.slice(5);
@@ -64,6 +80,10 @@ function fakeFirebase() {
       return new Response(null,{status:204});
     }
     if(path==='/reports.json') return Response.json(reports);
+    if(path==='/activity.json') {
+      if(u.searchParams.get('orderBy')!=='"at"' || u.searchParams.get('limitToLast')!=='500') throw Error('Unbounded journal');
+      return Response.json(activity);
+    }
     if(path==='/team/entries.json') return Response.json(team.entries);
     return Response.json(path==='/members.json'?members:path==='/team/revision.json'?team.revision:team);
   };
@@ -184,6 +204,31 @@ async function exercise(ctx,popup) {
     await until(async()=> (await text(p)).includes(expected));
     return p;
   }
+  await popup.waitForSelector('#startGuide');
+  const openedGuide=ctx.waitForEvent('page',{timeout:3500});
+  await popup.click('#startGuide');
+  const guide=await openedGuide;
+  guide.setDefaultTimeout(4000);
+  await guide.click('#next');
+  await guide.click('#next');
+  assert.match(await guide.textContent('#feedback'),/Проверь/);
+  await guide.selectOption('#supplier',{label:'Авиатор'});
+  await guide.fill('#markup','30');
+  await guide.click('#next');
+  await guide.click('#setMin');
+  await guide.click('#save');
+  assert.match(await guide.textContent('#status'),/минималка 7000/);
+  await until(async()=> (await text(guide)).includes('22% и минималка 7000 рублей'));
+  await preview(guide,'guide');
+  await guide.click('#next');
+  await guide.click('#next');
+  await guide.waitForSelector('#finish:visible');
+  await until(()=>popup.evaluate(async()=>!!(await chrome.storage.local.get('guideDone')).guideDone));
+  assert(!await popup.evaluate(async()=>Object.keys(await chrome.storage.local.get(null)).some(k=>k.startsWith('site:'))));
+  await guide.close();
+  await popup.reload();
+  assert(await popup.isHidden('#welcome'));
+  console.log('Isolated onboarding passed');
   const a=await setup(originA);
   await a.locator('#submit').click();
   await until(async()=>(await store(originA))?.last?.code==='00127');
@@ -291,6 +336,8 @@ async function exercise(ctx,popup) {
   await team.waitForSelector('#install:visible');
   assert(await team.locator('#owner').isHidden());
   assert(await team.locator('#dashboard').isHidden());
+  assert(await team.locator('#journal').isHidden());
+  assert((await team.evaluate(()=>chrome.runtime.sendMessage({op:'journal'}))).error);
   assert((await team.evaluate(()=>chrome.runtime.sendMessage({op:'dashboard',days:7}))).error);
   await team.click('#install');
   await until(async()=>!!(await store(originA))?.config);
@@ -544,8 +591,57 @@ async function exercise(ctx,popup) {
   await b.locator('select').selectOption('2');
   await until(async()=> (await text(b)).includes('В оригинале: 30 %'));
   assert.doesNotMatch(await text(b),/Оставить/);
+  for(const p of [c,b]) {
+    await p.locator('select[name=price]').evaluate(el=>{
+      el.add(new Option('22% и минималка 7000 рублей','3'));
+      el.add(new Option('фикс. 2000р за ед.','4'));
+      el.add(new Option('22 % и минимум 7 000 руб.','5'));
+    });
+    await p.locator('input').fill('00155');
+  }
+  await c.selectOption('select[name=price]','3');
+  await c.locator('button span').click();
+  await until(async()=> (await store(originC)).last.value==='min:22:7000' && !(await store(originC)).outbox.length);
+  await b.selectOption('select[name=price]','4');
+  await until(async()=> (await text(b)).includes('В оригинале: 22% и минималка 7000 рублей'));
+  await until(async()=> (await text(b)).includes('Наценка: фикс. 2000р за ед.'));
+  await preview(b,'special');
+  await worker.evaluate(()=>{globalThis.rejectNextWrite=true;});
+  await b.locator('button span').click();
+  await until(async()=>await team.evaluate(async()=>{
+    const {teamStatus}=await chrome.storage.local.get('teamStatus');
+    return teamStatus.at && teamStatus.error?.includes('отклонила запись');
+  }));
+  assert.equal((await store(originB)).outbox.length,1);
+  assert(await team.locator('#waiting').isHidden());
+  await teamSend({op:'syncTeam'});
+  await until(async()=> (await store(originB)).last.value==='unit:2000' && !(await store(originB)).outbox.length);
+  await b.selectOption('select[name=price]','5');
+  await until(async()=> (await text(b)).includes('Копия совпадает'));
+  const specialLast=(await store(originB)).last;
+  assert((await send({op:'undo',origin:originB,at:specialLast.at})).ok);
+  await until(async()=>!(await store(originB)).outbox.length);
+  await b.locator('input').fill('00129');
+  await b.selectOption('select[name=price]','2');
+  console.log('Mixed rates, dropdown labels, comparison and undo passed');
   await switchUser('owner');
   await team.waitForSelector('#owner:visible');
+  await team.click('#journal summary');
+  await team.waitForSelector('#events>div');
+  assert.match(await team.textContent('#events'),/Шаблон опубликован/);
+  await team.fill('#searchJournal','00155');
+  assert.match(await team.textContent('#events'),/Отмена записи/);
+  assert.match(await team.textContent('#events'),/Тест/);
+  assert.match(await team.textContent('#events'),/фикс. 2000р за ед./);
+  await team.selectOption('#kind','save');
+  assert.equal(await team.locator('#events>div').count(),2);
+  await team.fill('#searchJournal','');
+  await team.selectOption('#kind','access');
+  assert.match(await team.textContent('#events'),/Доступ выдан/);
+  await team.selectOption('#kind','');
+  if(process.env.OBL_PREVIEW) await team.locator('#journal').screenshot({path:path.join(process.env.OBL_PREVIEW,'journal.png')});
+  await team.click('#journal summary');
+  console.log('Owner-only journal, filtering and permissions passed');
   await b.locator('select').selectOption('1');
   await until(async()=> (await text(b)).includes('Копия совпадает'));
   await team.click('#aliases summary');

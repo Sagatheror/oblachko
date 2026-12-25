@@ -191,7 +191,7 @@ async function handle(m, sender) {
     if(!pair) throw Error('Проверь названия поставщиков.');
     const aliases=shared?TeamMemory.view(await store.get(null)).aliases:data.aliases||[];
     if(aliases.some(p=>MarkupMemory.samePair(p,pair.original,pair.copy))) return;
-    if(shared) (data.outbox??=[]).push({id:pair.id,alias:pair});
+    if(shared) (data.outbox??=[]).push({id:pair.id,alias:pair,at:Date.now()});
     else (data.aliases??=[]).push(pair);
   } else if(m.op==='forgetSupplier' && data.config) {
     const localPair=data.aliases?.find(p=>p.id===m.id);
@@ -199,7 +199,7 @@ async function handle(m, sender) {
     else {
       const pair=TeamMemory.view(await store.get(null)).aliases.find(p=>p.id===m.id);
       if(!pair || !data.team?.write || pair.uid!==data.team.uid) throw Error('Отменить может автор с записью или владелец.');
-      (data.outbox??=[]).push({id:crypto.randomUUID(),forgetAlias:m.id});
+      (data.outbox??=[]).push({id:crypto.randomUUID(),forgetAlias:m.id,at:Date.now(),detail:`${pair.original} ↔ ${pair.copy}`});
     }
   } else if (m.op === 'source' && popup && data.config) {
     const sites=m.sources??(m.source?[m.source]:[]);
@@ -219,9 +219,11 @@ async function handle(m, sender) {
     data.autoTemplate=false;
   } else if (m.op === 'undo' && popup) {
     const sharedID=data.last?.sharedID;
+    const last=data.last;
     MarkupMemory.undo(data, m.at);
     if(sharedID && data.team?.write && data.team.uid) {
-      (data.outbox??=[]).push({id:crypto.randomUUID(),remove:sharedID});
+      (data.outbox??=[]).push({id:crypto.randomUUID(),remove:sharedID,at:Date.now(),
+        detail:TeamConnection.describeCard(last)});
     }
   } else if (m.op === 'clear' && popup) {
     if(data.outbox?.length) throw Error('Сначала отправь или сбрось очередь общей памяти.');

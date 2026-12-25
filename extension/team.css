@@ -74,7 +74,13 @@ article.current{border-color:#5caea1;box-shadow:0 0 0 2px #cdece5}
 .editor label{flex:1;min-width:145px}
 .editor .actions,#owner .actions{align-items:flex-end}
 .links{gap:6px 21px;margin-top:10px}
-#owner summary,#dashboard summary{font-size:17px;color:var(--ink)}
+#owner summary,#dashboard summary,#journal summary{font-size:17px;color:var(--ink)}
+#journal .period label:nth-child(2){flex:1;min-width:190px}
+#events>div{display:grid;grid-template-columns:145px 1fr;gap:12px;border-top:1px solid var(--line);margin-top:12px;padding-top:12px;overflow-wrap:anywhere}
+#events time{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+#events .badge{display:inline-block;margin:0 8px 4px 0}
+#moreEvents{margin-top:14px}
+@media(max-width:520px){#events>div{grid-template-columns:1fr;gap:4px}}
 .period{margin:15px 0;align-items:flex-end}
 .period label{min-width:145px}
 .table-wrap{overflow:auto}

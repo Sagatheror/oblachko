@@ -14,8 +14,8 @@ async function browser() {
   // public ZIP and use its actual helper and GitHub release check.
   const manifest=path.join(target,'manifest.json');
   const prior=process.env.OBL_PREVIOUS;
-  const release=process.env.OBL_RELEASE||'1.7.1';
-  const previousVersion=process.env.OBL_PREVIOUS_VERSION||'1.7.1';
+  const release=process.env.OBL_RELEASE||'1.8.0';
+  const previousVersion=process.env.OBL_PREVIOUS_VERSION||'1.8.0';
   let helper=setup;
   if(prior) {
     const previous=path.resolve(prior);

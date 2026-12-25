@@ -15,6 +15,7 @@
 !/core.test.cjs
 !/updates.test.cjs
 !/team.test.cjs
+!/rules.test.cjs
 !/database.rules.json
 !/test.cjs
 !/windows/

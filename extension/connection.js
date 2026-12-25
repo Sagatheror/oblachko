@@ -60,30 +60,54 @@
     await credential(s);
     return s;
   }
-  async function request(s,path,body) {
+  async function request(s,path,body,query='') {
     const write=body!==undefined;
-    const url=`${base}/${path}.json?auth=${encodeURIComponent(s.token)}${write?'&print=silent':''}`;
+    const url=`${base}/${path}.json?auth=${encodeURIComponent(s.token)}${write?'&print=silent':''}${query}`;
     const r=await fetch(url,{...options,signal:AbortSignal.timeout(15000),
       method:write?'PATCH':'GET',body:write?JSON.stringify(body):undefined});
     if(!r.ok) {
       const denied=r.status===401 || r.status===403;
-      throw Object.assign(Error(denied?'Нет доступа. Передай свой код владельцу или войди заново.':
-        `Firebase: ошибка ${r.status}.`),{denied});
+      throw Object.assign(Error(denied?(write?'Firebase отклонила запись. Проверь права и повтори обмен.':'Нет доступа. Передай свой код владельцу или войди заново.'):
+        `Firebase: ошибка ${r.status}.`),{denied,write});
     }
     if(!write) return r.json();
+  }
+  function describeCard(row) {
+    return [row.code?'1С: '+row.code:'Без кода 1С',row.name,MarkupMemory.percent(row.value),
+      row.group && (row.group==='copy'?'Копия':'Оригинал'),row.origin,
+      ({warn:'С предупреждением',fixed:'Исправлено',accepted:'Пара подтверждена'})[row.check]].filter(Boolean).join(' · ');
+  }
+  function activity(s,kind,detail,id=crypto.randomUUID(),at=Date.now()) {
+    return {['activity/'+id]:{uid:s.uid,kind,detail:detail.slice(0,800),at}};
+  }
+  async function change(s,patch,kind,detail) {
+    return request(s,'',{...patch,...activity(s,kind,detail)});
+  }
+  async function journal(s,members) {
+    const result=await request(s,'activity',undefined,'&orderBy=%22at%22&limitToLast=500');
+    return Object.values(result||{}).filter(e=>e && Number.isSafeInteger(e.at) && typeof e.detail==='string')
+      .map(e=>({...e,name:e.uid===s.uid?'Владелец':members[e.uid]||'Бывший сотрудник · '+e.uid.slice(-6)}))
+      .sort((a,b)=>b.at-a.at);
   }
   async function exchange(s,ops,revision,previous=[],refresh=true,previousAliases=[],version) {
     const report=version?{at:{'.sv':'timestamp'},version}:null;
     if(ops.length) {
-      const patch={revision:crypto.randomUUID()};
-      for(const {id,remove,alias,forgetAlias,check,...row} of ops) {
+      const patch={revision:crypto.randomUUID()},log={};
+      for(const {id,remove,alias,forgetAlias,check,detail,...row} of ops) {
         if(alias) patch['aliases/'+id]={original:alias.original,copy:alias.copy,uid:s.uid};
         else if(forgetAlias) patch['aliases/'+forgetAlias]=null;
         else patch['entries/'+(remove||id)]=remove ? null : {...row,uid:s.uid};
         if(report && (check || remove)) report['checks/'+(remove||id)]=remove?null:check;
+        // The queue's immutable ID and timestamp make retries idempotent.
+        // Older pending alias/undo operations have no action timestamp.
+        if(report && row.at) {
+          const kind=alias?'alias':forgetAlias?'unpair':remove?'undo':'save';
+          const text=alias?`${alias.original} ↔ ${alias.copy}`:detail||describeCard({...row,check});
+          Object.assign(log,activity(s,kind,text,id,row.at));
+        }
       }
       if(report) {
-        const changes={};
+        const changes={...log};
         for(const [key,value] of Object.entries(patch)) changes['team/'+key]=value;
         for(const [key,value] of Object.entries(report)) changes[`reports/${s.uid}/${key}`]=value;
         await request(s,'',changes);
@@ -107,11 +131,12 @@
     return {templates,sharedAliases,teamRevision:team.revision||null,
       sharedEntries:TeamMemory.merge(TeamMemory.validate(entries),[])};
   }
-  async function publish(s,template) {
-    const text=JSON.stringify(TeamMemory.template(template));
+  async function publish(s,template,kind='template') {
+    const text=TeamMemory.serializeTemplate(template);
     if(text.length>1048576) throw Error('История слишком велика для шаблона. Лимит — 1 048 576 символов.');
     const id=btoa(template.origin).replaceAll('/','_').replaceAll('+','-').replaceAll('=','');
-    await request(s,'team',{['templates/'+id]:text,revision:crypto.randomUUID()});
+    await change(s,{['team/templates/'+id]:text,'team/revision':crypto.randomUUID()},kind,
+      `${template.origin} · ${template.group==='copy'?'Копии':'Оригиналы'}`);
   }
-  globalThis.TeamConnection={credential,login,session,request,exchange,publish};
+  globalThis.TeamConnection={credential,login,session,request,exchange,publish,change,journal,describeCard};
 })();

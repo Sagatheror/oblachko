@@ -84,19 +84,22 @@
     :host{all:initial;position:fixed!important;z-index:2147483647!important;right:22px;bottom:22px;display:block;width:min(100px,80vw);color-scheme:light}
     *{box-sizing:border-box}
     [hidden]{display:none!important}
-    .card{color:#152f43;background:#fff;border:1px solid #dfe9eb;box-shadow:0 12px 40px #0e33442b,0 2px 6px #0e334411;
-      border-radius:21px;padding:15px;width:min(308px,95vw);max-height:94vh;overflow:auto;
+    .card{color:#152f43;background:linear-gradient(160deg,#f0fafb,#fff 95px);border:1px solid #d1e4ee;box-shadow:0 12px 40px #0e334428,0 2px 6px #0e334411;
+      border-radius:21px;padding:16px;width:min(325px,95vw);max-height:94vh;overflow:auto;
       font:14px/1.45 "Segoe UI",sans-serif;animation:show .18s ease-out;overflow-wrap:anywhere}
     @keyframes show{from{transform:translateY(7px);opacity:.2}}
     .floating{position:absolute;z-index:2}
     .bar,.row{display:flex;align-items:center;gap:8px}
     .bar,.cloud{cursor:grab;user-select:none;touch-action:none;font-weight:650}
-    .heading{flex:1}
+    .heading{flex:1;font-size:16px;letter-spacing:-.25px}
     .note{font-size:13px;color:#526b7a;margin-top:10px}
     .values{display:flex;gap:10px;padding:10px 0 0}
-    .values div{flex:1;padding:9px 12px;border-radius:12px;background:#eef7f5;font-size:12px;color:#365f5a}
+    .values div{flex:1;min-width:0;padding:9px 12px;border-radius:12px;background:#eef7f5;font-size:12px;color:#365f5a}
+    .values.rates{flex-direction:column;gap:6px}
+    .values.rates strong{font-size:16px;letter-spacing:0}
     strong{display:block;font-size:21px;letter-spacing:-.4px}
-    .warn .heading{color:#ac4c09}
+    .card.warn{background:linear-gradient(165deg,#fff5e3,#fff 95px);border-color:#f1dac1}
+    .warn .heading{color:#9e470b}
     .warn .values div:first-child{background:#fff1df;color:#943c12}
     .diff{background:#fff4e6;padding:10px 12px;border-radius:12px;margin-top:8px;color:#7e3917}
     .diff small{display:block;color:#805535;margin-top:4px}
@@ -111,35 +114,48 @@
     .cloud:hover{filter:none}
     .cloud:focus-visible{outline:2px solid #2275df;outline-offset:3px}
     .model{position:relative;display:block;width:100%;aspect-ratio:10/7;pointer-events:none;
-      filter:drop-shadow(0 6px 6px #315bae47);transition:transform .32s ease-out;animation:bob 4.7s ease-in-out infinite}
+      filter:drop-shadow(0 2px 1px #7494dd66) drop-shadow(0 8px 8px #315bae30);transition:transform .32s ease-out;animation:bob 4.7s ease-in-out infinite}
     .model img,.face{position:absolute;inset:0;width:100%;height:100%;display:block}
     .face{transition:translate .18s ease-out}
     .cloud:hover .model{transform:scale(1.055) rotate(-2deg)}
     .grab,.grab .bar{cursor:grabbing}
     .cloud.grab .model{animation-play-state:paused;transform:scale(1.07) rotate(var(--angle,0deg));transition:transform .12s}
-    .eye,.blush,.mouth{position:absolute;display:block;border-radius:50%}
-    .eye{top:47%;width:7.6%;height:14%;background:radial-gradient(ellipse at 34% 23%,white 0 11%,transparent 16%),
-      radial-gradient(ellipse at 68% 71%,#bbdcff 0 5%,transparent 10%),radial-gradient(ellipse at 55% 78%,#36598b,#172b4e 42%,#0f203f 65%,#49648d);
+    .eye,.blush,.mouth,.brow{position:absolute;display:block;border-radius:50%}
+    .eye{top:45%;width:9%;height:16.5%;background:radial-gradient(ellipse at 34% 23%,white 0 13%,transparent 18%),
+      radial-gradient(ellipse at 68% 71%,#c2eaff 0 6%,transparent 11%),radial-gradient(ellipse at 55% 85%,#548dcc,#182e53 45%,#102445 68%,#49648d);
       box-shadow:0 1px 2px #1a408834;animation:blink 5.7s infinite}
     .eye.left{left:31%}.eye.right{right:31%}
-    .blush{top:58%;width:15%;height:11%;background:radial-gradient(ellipse,#ff94accc,#ffadc297 33%,#ffb1c200 72%)}
+    .blush{top:58%;width:16%;height:12%;background:radial-gradient(ellipse,#ff859fcf,#ffadc297 40%,#ffb1c200 74%)}
     .blush.left{left:20%}.blush.right{right:20%}
     .mouth{left:44%;top:58%;width:12%;height:10%;border:2px solid #1d3456;border-top:none;border-radius:0 0 15px 15px}
-    .model.warn .mouth{transform:rotate(180deg);top:59%}
-    .model.warn img{filter:sepia(.46) saturate(1.9) hue-rotate(-19deg)}
+    .brow{display:none;top:37%;width:10%;height:7%;border-top:2px solid #384e73}
+    .brow.left{left:29%;transform:rotate(-25deg)}.brow.right{right:29%;transform:rotate(25deg)}
+    .warn .brow,.offline .brow,.curious .brow.left{display:block}
+    .model.warn .mouth{transform:rotate(180deg);top:61%}
+    .model.warn img{filter:sepia(.29) saturate(1.65) hue-rotate(-20deg)}
     .model.learn .mouth{left:47%;width:6%;border-radius:50%;background:#21395e}
     .model.offline img{filter:grayscale(.7)}
     .model.offline .mouth{border-width:0 0 2px;border-radius:0;height:6%;transform:rotate(-10deg)}
     .model.offline .flag{background:#516383}
+    .cloud .model.curious .face{transform:rotate(-7deg)}
+    .cloud .model.curious .eye.left{scale:1.13}
+    .model.thinking .mouth{height:5%;top:61%;border:0;border-bottom:2px solid #1d3456;rotate:-12deg;left:46%;width:9%;background:none}
+    .model.thinking .eye{translate:12% -10%}
+    .cloud.grab .model .mouth{height:13%;width:8%;left:46%;background:#21395e;border-radius:50%}
+    .cloud.grab .model .eye{scale:1.15;animation:none}
+    .cloud.acknowledged .model.ok .eye.right{animation:none;height:7%;top:51%;border-radius:8px 8px 0 0;background:none;border-top:2px solid #293e59;box-shadow:none}
     .cloud.sleep .model.ok .eye{animation:none;height:7%;top:52%;border-radius:0 0 9px 9px;background:none;border-bottom:2px solid #293e59;box-shadow:none}
     .cloud.sleep .model.ok:after{content:"z Z";position:absolute;right:5%;top:0;color:#485c94;font:700 14px "Segoe UI";transform:rotate(-14deg)}
     .cloud.celebrate .model.ok{animation:happy .7s ease-out}
-    .cloud.celebrate .model.ok .mouth{background:#1d3456}
+    .cloud.celebrate .model.ok .mouth{height:13%;background:radial-gradient(ellipse at 50% 100%,#ff879b 0 40%,#1d3456 45%)}
+    .cloud.celebrate .model.ok .eye{animation:none;top:49%;height:9%;background:none;border-radius:8px 8px 0 0;border-top:2.5px solid #21395e;box-shadow:none}
+    .cloud.celebrate .model.ok:after{content:"✦";position:absolute;left:5px;top:3px;color:#ffbd37;font:700 19px/1 "Segoe UI";text-shadow:62px -5px #64c8c0,76px 25px #ffc14a;animation:spark .95s ease-out both}
+    @keyframes spark{0%{opacity:0;translate:0 7px}30%,65%{opacity:1}100%{opacity:0;translate:0 -7px}}
     @keyframes happy{25%{transform:translateY(-8px) rotate(7deg) scale(1.09)}60%{transform:rotate(-5deg)}}
     .ack{position:absolute;bottom:0;left:2px;background:#087b5c;color:white;border:2px solid white;
       width:24px;border-radius:50%;font:700 14px/20px "Segoe UI",sans-serif}
     .flag,.upgrade{position:absolute;color:white;border-radius:20px;box-shadow:0 2px 6px #44329733;font:700 12px/20px "Segoe UI",sans-serif;white-space:nowrap}
-    .flag{top:3%;right:0;background:linear-gradient(155deg,#9988f9,#6554ce 74%);padding:0 7px}
+    .flag{top:-3%;right:-2%;border:2px solid white;background:linear-gradient(155deg,#8b7ce9,#5847b7 74%);padding:0 7px}
     .model.warn .flag{background:linear-gradient(155deg,#ffc14a,#f27617 74%);padding:0;width:23px;font-size:17px;line-height:23px}
     .upgrade{bottom:-9px;left:50%;transform:translateX(-50%);padding:0 8px;background:#12675f}
     .bar .model{width:53px;filter:drop-shadow(0 2px 3px #315bae36);animation:none}
@@ -148,7 +164,7 @@
     @keyframes blink{0%,40%,43%,89%,92%,100%{scale:1 1}41.5%,90.5%{scale:1.08 .08}}
     .screen{position:fixed;inset:0;cursor:crosshair;z-index:1}
     .mark{position:fixed;outline:3px solid #0d9986;border-radius:4px;background:#0d998620;pointer-events:none}
-    @media(prefers-reduced-motion:reduce){.card,.model,.eye,.cloud.celebrate .model.ok{animation:none}.model,.face{transition:none}}`;
+    @media(prefers-reduced-motion:reduce){.card,.model,.eye,.cloud.celebrate .model.ok,.cloud.celebrate .model.ok:after{animation:none}.model,.face{transition:none}}`;
   const host = document.createElement('div');
   const root = host.attachShadow({mode:'closed'});
   const sheet = new CSSStyleSheet();
@@ -165,7 +181,7 @@
     image.alt='';
     image.src=imageURL;
     const face=node('span',shape,null,'face');
-    for (const part of ['blush left','blush right','eye left','eye right','mouth']) node('i',face,null,part);
+    for (const part of ['blush left','blush right','brow left','brow right','eye left','eye right','mouth']) node('i',face,null,part);
     return shape;
   }
   const cloud=node('button',root,null,'cloud');
@@ -271,7 +287,7 @@
     update(true);
   }
   function paint({mood,badge,title},expanded) {
-    shape.className='model '+mood;
+    shape.className='model '+mood+(mood==='learn'?(badge==='?'?' curious':' thinking'):'');
     flag.hidden=!badge;
     flag.textContent=badge;
     upgrade.hidden=!release || expanded;
@@ -279,6 +295,7 @@
     cloud.disabled=!!picking;
     cloud.setAttribute('aria-expanded',String(expanded));
     ack.hidden=Date.now()>=ackUntil || !!picking;
+    cloud.classList.toggle('acknowledged',!ack.hidden);
     cloud.title=[title,mood==='learn' && badge.includes('/')?badge:'',pip?'В окне':'',
       ack.hidden?'':'Записано в Firebase',
       release?'Обновление '+release.version:'',expanded?'Свернуть':'Показать подробности'].filter(Boolean).join(' · ');
@@ -376,7 +393,7 @@
       node('div',parent,'Оригинал: '+origin,'note');
       for (const [field,label,was,now] of [
         ['supplier','Поставщик',M.supplier(diff.original.name),name || 'пусто'],
-        ['markup','Наценка',M.percent(diff.original.value),value == null ? 'пусто или не число' : M.percent(value)]
+        ['markup','Наценка',M.percent(diff.original.value),value == null ? state.raw?'не распознана':'пусто' : M.percent(value)]
       ]) {
         if (!diff[field]) continue;
         const row = node('div',parent,null,'diff');
@@ -392,8 +409,8 @@
       return;
     }
     node('b',parent,name || 'Поставщик не выбран','name');
-    const grid = node('div',parent,null,'values');
-    node('strong',node('div',grid,'Сейчас'),value == null ? '—' : M.percent(value));
+    const grid = node('div',parent,null,typeof value==='string'||typeof stat.usual==='string'?'values rates':'values');
+    node('strong',node('div',grid,'Сейчас'),value == null ? state.raw?'Не распознано':'Не выбрано' : M.percent(value));
     node('strong',node('div',grid,'Обычно'),stat.ready ? M.percent(stat.usual) : '—');
     const hint = stat.ready ? `${stat.hits} из ${stat.total} прошлых записей — ${M.percent(stat.usual)}.`
       : stat.total < 10 ? `Обучение: ${stat.total} из 10 записей.` : 'Пока нет устойчивой наценки.';
@@ -447,7 +464,11 @@
     if(issues.length) return null;
     const code = read(codeEl);
     const name = supplierText(supplier);
-    const value = M.parse(read(markup));
+    // Some forms expose a meaningful rate in the label even if the option
+    // has an empty value. Never treat a numeric database ID as a percentage.
+    const option=markup.matches('select') && markup.selectedOptions[0];
+    const raw=option && !option.disabled?M.clean(option.label):read(markup);
+    const value = M.parse(raw);
     const group = team && TeamMemory.groupOf(data);
     const shared = team?.[group]?.suppliers.get(M.key(name));
     const local = data.rows.find(x => M.key(x.name) === M.key(name))?.list || [];
@@ -462,7 +483,7 @@
       const legacy=M.compare(team.legacy,code,name,value,aliases);
       if(legacy) diff={...legacy,shared:true};
     }
-    return {name,value,stat:M.stats(list,value),save,code,diff,sharedStats,sharedCard:!!diff?.shared};
+    return {name,value,raw,stat:M.stats(list,value),save,code,diff,sharedStats,sharedCard:!!diff?.shared};
   }
   function diagnose(issues,force) {
     const pair='missing:'+issues.join(', ');
@@ -506,7 +527,7 @@
       o.resolved=true;
       cloud.classList.add('celebrate');
       clearTimeout(celebration);
-      celebration=setTimeout(()=>cloud.classList.remove('celebrate'),750);
+      celebration=setTimeout(()=>cloud.classList.remove('celebrate'),1100);
     }
     return accepted?'accepted':'fixed';
   }
@@ -540,7 +561,7 @@
     const warn = status.mood==='warn';
     const expanded=opened || !!error || (!pip && dismissed!==pair &&
       !!(stat.warn || mismatch || (isCopy && !M.codeId(code))));
-    const signature = JSON.stringify([pair,stat,expanded,warn,error,!!pip,release?.version,offline,ackUntil>Date.now(),
+    const signature = JSON.stringify([pair,!!state.raw,stat,expanded,warn,error,!!pip,release?.version,offline,ackUntil>Date.now(),
       state.sharedStats,state.sharedCard,data.team,data.outbox?.length]);
     if (!force && previous === signature && host.isConnected) return;
     previous = signature;
@@ -649,7 +670,7 @@
     if (!state?.save.contains(e.target)) return;
     const {name,value,code} = state;
     if (!name || name.length>150 || value == null) {
-      error = 'Запись пропущена: проверь поставщика и числовую наценку.';
+      error = 'Запись пропущена: проверь поставщика и формат наценки.';
       return update();
     }
     error = '';

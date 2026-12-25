@@ -101,7 +101,7 @@ function card(origin,data,template,all) {
     const enable=nextMode==='write';
     const next=nextMode==='local'?'':nextGroup;
     if(enable && (!write || next!==group) &&
-      !confirm(`Включить запись для ${origin} → ${role(next)}?\n\nПри сохранении команда увидит поставщика, наценку, код 1С, роль сайта, время и твой код, даже если сайт отклонит изменения. Для оригинала с шаблоном передаётся и адрес сайта. Подтверждённые пары названий станут общими. Владелец увидит результаты проверок, время синхронизации и версию расширения. Прежняя история отправляется отдельно.`)) return;
+      !confirm(`Включить запись для ${origin} → ${role(next)}?\n\nПри сохранении команда увидит поставщика, наценку, код 1С, роль сайта, время и твой код, даже если сайт отклонит изменения. Для оригинала с шаблоном передаётся и адрес сайта. Подтверждённые пары названий станут общими. Владелец увидит результаты проверок, время синхронизации и версию расширения. В журнале останутся отправленные записи, пары и отмены. Прежняя история отправляется отдельно.`)) return;
     setOpen(false);
     await send('teamSettings',{origin,group:next,write:enable});
     await render();
@@ -183,8 +183,65 @@ async function showReport() {
 reportPanel.ontoggle=showReport;
 $('period').onchange=showReport;
 action('refreshReport',showReport);
+const journalPanel=$('journal').querySelector('details');
+const eventLabels={save:'Сохранить',undo:'Отмена записи',alias:'Пара подтверждена',unpair:'Пара отменена',
+  template:'Шаблон опубликован',history:'История загружена',grant:'Доступ выдан',revoke:'Доступ отозван',rename:'Имя изменено'};
+const category={alias:'pairs',unpair:'pairs',template:'sites',history:'sites',grant:'access',revoke:'access',rename:'access'};
+let events=[],logRequest=0;
+function clearJournal() {
+  logRequest++;
+  events=[];
+  $('events').replaceChildren();
+  $('moreEvents').hidden=true;
+  $('logStatus').textContent='';
+}
+function renderJournal(append=false) {
+  if(!owner || !journalPanel.open) return;
+  if(!append) $('events').replaceChildren();
+  const search=MarkupMemory.key($('searchJournal').value),kind=$('kind').value;
+  const matches=events.filter(e=>(!kind || kind===(category[e.kind]||e.kind)) &&
+    MarkupMemory.key(`${e.name} ${e.detail}`).includes(search));
+  const start=$('events').childElementCount;
+  for(const e of matches.slice(start,start+20)) {
+    const row=document.createElement('div'),date=document.createElement('time'),body=document.createElement('div'),
+      label=document.createElement('span'),who=document.createElement('b'),detail=document.createElement('p');
+    date.textContent=new Date(e.at).toLocaleString('ru',{dateStyle:'short',timeStyle:'medium'});
+    label.className='badge '+(['undo','revoke','unpair'].includes(e.kind)?'pending':'write');
+    label.textContent=eventLabels[e.kind]||'Действие';
+    who.textContent=e.name;
+    detail.textContent=e.detail;
+    body.append(label,who,detail);
+    row.append(date,body);
+    $('events').append(row);
+  }
+  const shown=$('events').childElementCount;
+  $('logStatus').textContent=matches.length?`Показано: ${shown} из ${matches.length}`:events.length?'Совпадений нет.':'Пока нет событий.';
+  $('moreEvents').hidden=shown>=matches.length;
+}
+async function loadJournal() {
+  clearJournal();
+  if(!owner || !journalPanel.open) return;
+  const id=logRequest;
+  $('logStatus').textContent='Загружаю журнал…';
+  try {
+    const rows=await send('journal');
+    if(id!==logRequest || !owner || !journalPanel.open) return;
+    events=rows;
+    renderJournal();
+  } catch(e) {if(id===logRequest) $('logStatus').textContent='Не удалось загрузить журнал. '+e.message;}
+}
+journalPanel.ontoggle=loadJournal;
+$('kind').onchange=$('searchJournal').oninput=()=>renderJournal();
+$('moreEvents').onclick=()=>renderJournal(true);
+action('refreshJournal',loadJournal);
 function people(members) {
   owner=!!members;
+  $('journal').hidden=!owner;
+  if(!owner) {
+    journalPanel.open=false;
+    $('kind').value=$('searchJournal').value='';
+    clearJournal();
+  } else if(journalPanel.open) loadJournal();
   $('dashboard').hidden=!owner;
   if(!owner) {reportPanel.open=false;clearReport();}
   else if(reportPanel.open) showReport();

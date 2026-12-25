@@ -35,8 +35,9 @@ async function startTeam() {
   });
 }
 async function exchange(refresh=true) {
+  let session;
   try {
-    const session=await TeamConnection.session();
+    session=await TeamConnection.session();
     if(!session) return;
     const all=await local.get(null);
     const sites=Object.keys(all).filter(k=>k.startsWith('site:') &&
@@ -67,6 +68,16 @@ async function exchange(refresh=true) {
       }
     });
   } catch(e) {
+    // A validation failure on a multi-path write need not mean that access
+    // to the team was revoked. Keep the queue and verify read access first.
+    if(session && e.denied && e.write) {
+      try {
+        await TeamConnection.request(session,'team/revision');
+        e.denied=false;
+      } catch(readError) {
+        if(readError.denied) e=readError;
+      }
+    }
     const {teamStatus}=await local.get('teamStatus');
     const error=['AbortError','TimeoutError','TypeError'].includes(e.name)
       ? 'Нет связи с Firebase. Повторим автоматически.' : e.message;
@@ -125,9 +136,10 @@ async function settings(m) {
   const {account,teamStatus}=await local.get(['account','teamStatus']);
   if(!account || !teamStatus?.at) throw Error('Войди и обнови общую память.');
   if(m.op==='install') return ordered(()=>installTemplates(m,account.uid));
-  if(m.op==='dashboard') {
+  if(m.op==='dashboard' || m.op==='journal') {
     const s=await C.session();
     const members=await C.request(s,'members')||{};
+    if(m.op==='journal') return C.journal(s,members);
     const [reports,entries]=await Promise.all([C.request(s,'reports'),C.request(s,'team/entries')]);
     const start=new Date();
     start.setHours(0,0,0,0);
@@ -136,8 +148,10 @@ async function settings(m) {
   }
   if(m.op==='forgetAlias') {
     const {sharedAliases}=await local.get('sharedAliases');
-    if(!sharedAliases?.some(p=>p.id===m.id)) throw Error('Пара не найдена. Обнови память.');
-    await C.request(await C.session(),'team',{['aliases/'+m.id]:null,revision:crypto.randomUUID()});
+    const pair=sharedAliases?.find(p=>p.id===m.id);
+    if(!pair) throw Error('Пара не найдена. Обнови память.');
+    await C.change(await C.session(),{['team/aliases/'+m.id]:null,'team/revision':crypto.randomUUID()},
+      'unpair',`${pair.original} ↔ ${pair.copy}`);
     await exchange();
     return;
   }
@@ -145,7 +159,10 @@ async function settings(m) {
     const s=await C.session();
     if(m.op==='member') {
       if(!/^[a-zA-Z0-9_-]{1,128}$/.test(m.uid) || m.uid===s.uid) throw Error('Проверь код сотрудника.');
-      await C.request(s,'members',{[m.uid]:m.name});
+      const old=await C.request(s,'members')||{};
+      const kind=m.name===null?'revoke':old[m.uid]?'rename':'grant';
+      const names=kind==='rename'?`${old[m.uid]} → ${m.name}`:m.name||old[m.uid]||'Сотрудник';
+      await C.change(s,{['members/'+m.uid]:m.name},kind,`${names} · ${m.uid.slice(-6)}`);
     }
     try {return (await C.request(s,'members'))||{};}
     catch(e) {if(e.denied) return null; throw e;}
@@ -167,7 +184,7 @@ async function settings(m) {
       if(data.outbox?.length) throw Error('Сначала отправь очередь кнопкой «Обновить».');
       const seed=TeamMemory.snapshot(data,Object.values(remote.entries||{}),s.uid,group,m.origin);
       if(!seed.rows.length && !seed.cards.length) throw Error('Нет новых данных для переноса.');
-      await C.publish(s,{...(previous||template),seed});
+      await C.publish(s,{...(previous||template),seed},'history');
     } else {
       if(previous?.seed && previous.group!==group) throw Error('У шаблона уже есть история в другой группе.');
       await C.publish(s,template);

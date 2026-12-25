@@ -65,6 +65,9 @@
   .danger{color:#973f37;font-size:13px;background:none}
   .danger:hover{background:#fff1ee}
   footer{text-align:center}
+  #welcome{padding:13px 15px}
+  #welcome .line{justify-content:space-between}
+  #skip{font-size:13px;color:#536980}
 </style>
 <header>
   <img src="cloud48.png" alt=""><b>Облачко</b><small id="version"></small>
@@ -80,6 +83,11 @@
   <div id="connection"></div>
 </section>
 <div id="error" role="alert"></div>
+<section id="welcome" hidden>
+  <div class="line"><b>Первый раз в Облачке?</b><button id="skip">Пропустить</button></div>
+  <p>Потренируйся на примере. Рабочие данные и общая память не изменятся.</p>
+  <button class="action primary" id="startGuide">Пройти обучение · 4 шага</button>
+</section>
 <section id="cityBox" hidden>
   <details id="cities" style="border:0">
   <summary id="cityTitle">
@@ -130,7 +138,7 @@
     </div>
   </details>
 </section>
-<footer><button id="demo">Как это работает? Открыть пример ↗</button></footer>
+<footer><button id="demo">Обучение на примере ↗</button></footer>
 <script src="core.js"></script>
 <script src="releases.js"></script>
 <script src="memory.js"></script>

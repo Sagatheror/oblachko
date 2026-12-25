@@ -21,3 +21,17 @@ footer{margin-top:22px;gap:10px}
 #save{background:#12675f;color:white;padding:13px 22px}
 #status{margin:12px 0 0;font-size:13px}
 @media(max-width:900px){main{padding-bottom:330px}}
+[hidden]{display:none!important}
+#guide,#finish{margin-bottom:14px;padding:18px 22px}
+#guide h2,#finish h2{margin:8px 0 0;font-size:21px;line-height:1.25}
+.progress{display:flex;align-items:center;gap:12px;color:#12675f;font-size:14px}
+progress{accent-color:#14766c;flex:1;min-width:0;height:12px}
+#next,#connect{background:#12675f;color:white;margin-left:auto}
+#feedback{font-size:14px;font-weight:600;color:#9a450d;margin:7px 0 0}
+#feedback:empty{display:none}
+#practice{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#practice button{background:#e2f4ef;color:#12675f;padding:9px}
+#guide:not([hidden])~section nav,#guide:not([hidden])~section aside,#guide:not([hidden])~section #reset{display:none}
+body:has(#guide:not([hidden])) main{padding-top:18px}
+body:has(#guide:not([hidden])) h1{font-size:27px;margin-top:12px}
+@media(max-width:900px){body:has(#guide:not([hidden])) main{padding-bottom:430px}}

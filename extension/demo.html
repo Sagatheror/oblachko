@@ -6,8 +6,25 @@
 <link rel="stylesheet" href="demo.css">
 <main>
   <header><span>☁</span> Облачко <small>Пример · без интернета</small></header>
-  <h1>Проверка карточки</h1>
-  <p>Попробуй изменить значения. Здесь вымышленные товары, пример сбрасывается при обновлении страницы.</p>
+  <h1 id="demoTitle">Проверка карточки</h1>
+  <p>Здесь вымышленные товары. Рабочие данные и общая память не меняются.</p>
+  <section id="guide" hidden>
+    <div class="progress"><b id="step"></b><progress max="4" value="1" aria-label="Ход обучения"></progress><button id="skipGuide">Пропустить</button></div>
+    <h2 id="lesson"></h2>
+    <p id="task"></p>
+    <div id="practice" hidden>
+      <button id="setMin">22% и минималка 7000 рублей</button>
+      <button id="setUnit">фикс. 2000р за ед.</button>
+    </div>
+    <div class="progress"><button id="back">Назад</button><button id="next">Дальше →</button></div>
+    <p id="feedback" role="status"></p>
+  </section>
+  <section id="finish" hidden>
+    <h2>Готово! Подключи рабочий сайт</h2>
+    <p>В «Общей памяти» войди в свою учётную запись, выбери сайты команды и разреши доступ. Если работаешь самостоятельно, открой карточку и выбери «Поля и сверка по коду 1С» в меню расширения.</p>
+    <button id="connect">Открыть общую память →</button>
+    <button id="repeat">Повторить обучение</button>
+  </section>
   <section>
     <nav>
       <button id="copy" aria-pressed="true">Копия</button>
@@ -22,7 +39,7 @@
       <option>Авиатор</option>
       <option selected>Восток</option>
     </select></label>
-    <label>Наценка, %<input id="markup" value="25" inputmode="decimal"></label>
+    <label>Наценка<input id="markup" value="25"></label>
     <footer><button id="save">Сохранить пример</button><button id="reset">Сбросить</button></footer>
     <p id="status" role="status">Рабочие данные не затрагиваются.</p>
   </section>

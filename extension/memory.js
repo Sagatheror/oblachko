@@ -9,7 +9,7 @@
     return entries.flatMap(row=>{
       const {id,group,name,value,code,at} = row || {};
       if (!validID(id) || seen.has(id) || !groups.includes(group) || !validText(name,150) ||
-          !name || !validText(code,100) || typeof value!=='number' || M.parse(value)!==value ||
+          !name || !validText(code,100) || !M.validValue(value) ||
           !Number.isSafeInteger(at) || at<0) return [];
       seen.add(id);
       return {id,group,name,value,code,at,...(validOrigin(row.origin)?{origin:row.origin}:{})};
@@ -52,7 +52,8 @@
   // Only accept the simple selectors produced by identify() in page.js.
   const selector=/^[a-z][\w-]*(?:\.(?:[\w\u0080-\uFFFF-]|\\[a-f0-9]{1,6} |\\[^\r\n])+|\[(?:name|data-testid|id|aria-label|placeholder|title|type)="(?:[^"\\\r\n]|\\[^\r\n])+"\])?$/;
   function template(t) {
-    const {origin,source,group,config,seed}=t;
+    const {origin,source,group,config}=t;
+    const seed=t.seedV2??t.seed;
     const sources=M.sources(t);
     const {path,version,supplier,markup,code,save}=config||{};
     const fields=[supplier,markup,code,save];
@@ -66,17 +67,31 @@
     const list=group==='copy'?[...new Set(sources)]:[];
     const result={origin,source:list[0]||'',sources:list,group,config:{path,version,supplier,markup,code,save}};
     if(seed) {
-      const number=v=>typeof v==='number' && M.parse(v)===v;
       const name=n=>validText(n,150) && n;
       if(!Array.isArray(seed.rows) || !Array.isArray(seed.cards) ||
-          seed.rows.some(r=>!name(r.name) || !Array.isArray(r.list) || r.list.length>100 || !r.list.every(number)) ||
-          seed.cards.some(c=>!name(c.name) || !validText(c.code,100) || !c.code || !number(c.value))) {
+          seed.rows.some(r=>!name(r.name) || !Array.isArray(r.list) || r.list.length>100 || !r.list.every(M.validValue)) ||
+          seed.cards.some(c=>!name(c.name) || !validText(c.code,100) || !c.code || !M.validValue(c.value))) {
         throw Error('Проверь историю шаблона.');
       }
       result.seed={rows:seed.rows.map(({name,list})=>({name,list})),
         cards:seed.cards.map(({code,name,value})=>({code,name,value}))};
     }
     return result;
+  }
+  // Pre-1.9 clients reject the entire team response if a seed includes
+  // non-numeric rates. Keep a numeric subset for them on the wire.
+  function serializeTemplate(input) {
+    const t=template(input);
+    if(t.seed) {
+      const numeric=v=>typeof v==='number';
+      const {rows,cards}=t.seed;
+      if(rows.some(r=>!r.list.every(numeric)) || cards.some(c=>!numeric(c.value))) {
+        t.seedV2=t.seed;
+        t.seed={rows:rows.map(r=>({...r,list:r.list.filter(numeric)})).filter(r=>r.list.length),
+          cards:cards.filter(c=>numeric(c.value))};
+      }
+    }
+    return JSON.stringify(t);
   }
   function snapshot(data,entries=[],uid,group,origin) {
     // Older profiles only store lists of values, without event IDs. Subtract
@@ -270,5 +285,5 @@
       vendors:[...vendors.values()].sort((a,b)=>b.warnings-a.warnings).slice(0,5)};
   }
   globalThis.TeamMemory={validate,entry,alias,aliases,merge,index,groups,groupOf,view,originals,template,snapshot,validOrigin,match,
-    formKey,applyTemplate,follow,dashboard,cityMatch,parentSites,siteOrigin};
+    formKey,applyTemplate,follow,dashboard,cityMatch,parentSites,siteOrigin,serializeTemplate};
 })();

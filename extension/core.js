@@ -5,12 +5,33 @@
   const supplier = s => clean(s).replace(/^(?:[×✕✖]\s*)+/u,'');
   const key = s => supplier(s).toLocaleLowerCase('ru');
   const sources = data => data?.sources ?? (data?.source ? [data.source] : []);
+  const money=String.raw`(\d{1,9}|\d{1,3}(?: \d{3}){1,2})([.,]\d{1,2})?\s*(?:₽|р(?:уб(?:лей|ля|ль)?)?\.?)`;
+  const minimum=new RegExp(String.raw`^(\d{1,6}(?:[.,]\d{1,6})?)\s*%\s*(?:и|,|·)?\s*(?:минималка|минимум|мин\.?|но не менее)\s*:?\s*${money}$`,'i');
+  const fixed=new RegExp(String.raw`^фикс(?:\.|ированная|ировано)?\s*:?\s*${money}\s*(?:за|/)\s*(?:ед(?:иницу)?|шт(?:уку)?)\.?$`,'i');
+  const amount=(rub,cents='')=>Number((rub+cents).replaceAll(' ','').replace(',','.'));
   function parse(s) {
-    const raw = clean(s).replace(/\s*%$/, '').replace(',', '.');
+    const text=clean(s);
+    if(text.length>100) return null;
+    const min=minimum.exec(text);
+    if(min) return `min:${Number(min[1].replace(',','.'))}:${amount(min[2],min[3])}`;
+    const unit=fixed.exec(text);
+    if(unit) return `unit:${amount(unit[1],unit[2])}`;
+    const raw = text.replace(/\s*%$/, '').replace(',', '.');
     if (!/^[+-]?(?:\d{1,6}(?:\.\d{1,6})?|\.\d{1,6})$/.test(raw)) return null;
     return Number(raw);
   }
-  const percent = n => String(n).replace('.', ',') + ' %';
+  const decimal=n=>String(n).replace('.',',');
+  function percent(n) {
+    if(typeof n==='number') return decimal(n)+' %';
+    const [kind,a,b]=String(n).split(':');
+    if(kind==='min') return `${decimal(a)}% и минималка ${decimal(b)} рублей`;
+    if(kind==='unit') return `фикс. ${decimal(a)}р за ед.`;
+    return '—';
+  }
+  function validValue(value) {
+    if(typeof value==='number') return parse(value)===value;
+    return typeof value==='string' && value.length<=40 && parse(percent(value))===value;
+  }
   function stats(list, value) {
     const count = new Map();
     for (const n of list) count.set(n, (count.get(n) || 0) + 1);
@@ -76,7 +97,7 @@
   }
   function record(data, rawName, value, code) {
     const name = supplier(rawName);
-    if (!name || name.length > 150 || value == null || parse(value) !== value) {
+    if (!name || name.length > 150 || !validValue(value)) {
       throw Error('Проверь поставщика и наценку.');
     }
     const id = key(name);
@@ -111,5 +132,5 @@
     }
     delete data.last;
   }
-  globalThis.MarkupMemory = {clean,supplier,key,sources,parse,percent,stats,record,undo,compare,compareSources,samePair,codeId,status};
+  globalThis.MarkupMemory = {clean,supplier,key,sources,parse,percent,validValue,stats,record,undo,compare,compareSources,samePair,codeId,status};
 })();

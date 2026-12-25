@@ -19,6 +19,19 @@
         "$other": {".validate": false}
       }
     },
+    "activity": {
+      ".read": "auth != null && auth.uid === 'OWNER_UID'",
+      ".indexOn": ["at"],
+      "$id": {
+        ".write": "auth != null && newData.exists() && newData.child('uid').val() === auth.uid && (auth.uid === 'OWNER_UID' || root.child('members').child(auth.uid).exists()) && (!data.exists() || data.child('uid').val() === auth.uid)",
+        ".validate": "$id.matches(/^[a-f0-9-]{36}$/) && newData.hasChildren(['uid','kind','detail','at'])",
+        "uid": {".validate": "newData.val() === auth.uid"},
+        "kind": {".validate": "(!data.exists() || newData.val() === data.val()) && (newData.val().matches(/^(save|undo|alias|unpair)$/) || (auth.uid === 'OWNER_UID' && newData.val().matches(/^(grant|revoke|rename|template|history)$/)))"},
+        "detail": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 800 && (!data.exists() || newData.val() === data.val())"},
+        "at": {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now + 300000 && (!data.exists() || newData.val() === data.val())"},
+        "$other": {".validate": false}
+      }
+    },
     "team": {
       ".read": "(auth != null && auth.uid === 'OWNER_UID') || (auth != null && root.child('members').child(auth.uid).exists())",
       "revision": {
@@ -50,7 +63,7 @@
           "origin": {".validate": "newData.isString() && newData.val().length <= 300 && (newData.val().beginsWith('https://') || newData.val().beginsWith('http://'))"},
           "name": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 150"},
           "code": {".validate": "newData.isString() && newData.val().length <= 100"},
-          "value": {".validate": "newData.isNumber() && newData.val() > -1000000 && newData.val() < 1000000"},
+          "value": {".validate": "(newData.isNumber() && newData.val() > -1000000 && newData.val() < 1000000) || (newData.isString() && newData.val().matches(/^(min:[0-9]{1,6}([.][0-9]{1,6})?:|unit:)[0-9]{1,9}([.][0-9]{1,2})?$/))"},
           "at": {".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 300000"},
           "$other": {".validate": false}
         }

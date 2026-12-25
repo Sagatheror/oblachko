@@ -7,7 +7,12 @@ const fail=err=>{
 };
 const openPage=path=>chrome.tabs.create({url:chrome.runtime.getURL(path)});
 $('team').onclick=()=>chrome.runtime.openOptionsPage();
-$('demo').onclick=()=>openPage('demo.html');
+$('demo').onclick=$('startGuide').onclick=()=>openPage('demo.html#guide');
+$('skip').onclick=async()=>{
+  await chrome.storage.local.set({guideDone:true});
+  $('welcome').hidden=true;
+  $('demo').hidden=false;
+};
 $('manage').onclick=()=>openPage('updates.html#check');
 $('release').onclick=()=>openPage('updates.html');
 function version(release) {
@@ -128,6 +133,9 @@ function history(all,origin,data,group) {
 async function init() {
   const [[tab],all]=await Promise.all([chrome.tabs.query({active:true,currentWindow:true}),chrome.storage.local.get(null)]);
   version(all.release);
+  const beginner=!all.guideDone && !Object.keys(all).some(k=>k.startsWith('site:') && all[k]?.config);
+  $('welcome').hidden=!beginner;
+  $('demo').hidden=beginner;
   if(!URL.canParse(tab?.url) || !/^https?:\/\//.test(tab.url)) return;
   const actual=new URL(tab.url).origin;
   const origin=T.siteOrigin(actual,all);
