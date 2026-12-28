@@ -28,7 +28,8 @@
   #state:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
   .wait #state{color:#95530c}.idle #state{color:#325d91}
   #face{float:right;position:relative;width:74px;height:52px;margin:0 -3px 4px 8px;background:url(cloud3d.png) center/contain no-repeat;filter:drop-shadow(0 3px 4px #27579420)}
-  #face svg{position:absolute;top:21px;left:22px;width:30px;color:#234260}
+  #face svg:not(.winter-hat){position:absolute;top:21px;left:22px;width:30px;color:#234260}
+  #face .winter-hat{translate:0 5px}
   .wait #smile,.idle #smile{display:none}
   #flat,#frown{display:none}.wait #frown,.idle #flat{display:block}
   h1{font-size:21px;letter-spacing:-.45px;margin:3px 0 6px;line-height:1.24}
@@ -132,7 +133,7 @@
       <span>История на устройстве<small id="historyHint"></small></span>
     </summary>
     <div class="inside">
-      <p>Учитывается нажатие «Сохранить», даже если сайт отклонил изменения. Подсказка о наценке появится после 10 записей при совпадении от 85 %.</p>
+    <p>Учитывается нажатие «Добавить», «Сохранить» или отправка формы, даже если сайт отклонил изменения. Подсказка о наценке появится после 10 записей при совпадении от 85 %.</p>
       <div id="rows"></div>
       <button class="action danger" id="clear" hidden>Очистить историю на устройстве</button>
     </div>
@@ -142,5 +143,6 @@
 <script src="core.js"></script>
 <script src="releases.js"></script>
 <script src="memory.js"></script>
+<script src="holiday.js"></script>
 <script src="popup.js"></script>
 </html>

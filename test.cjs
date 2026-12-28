@@ -216,7 +216,7 @@ async function exercise(ctx,popup) {
     await p.goto(origin+'/edit/123');
     await popup.evaluate(async origin=>{
       const tab = (await chrome.tabs.query({})).find(t=>t.url?.startsWith(origin));
-      await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','page.js']});
+      await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','holiday.js','page.js']});
       await chrome.tabs.sendMessage(tab.id,{op:'pick'});
     },origin);
     for (const selector of ['select','input[name=markup]','input[name=code]','button']) {
@@ -264,7 +264,7 @@ async function exercise(ctx,popup) {
   await b.locator('[name=markup]').fill('25');
   await until(async()=> (await text(b)).includes('Копия отличается'));
   assert((await text(b)).includes('В оригинале: Авиатор'));
-  assert((await text(b)).includes('В оригинале: 30 %'));
+  await until(async()=>(await text(b)).includes('В оригинале: 30 %'));
   await b.locator('[name=markup]').fill('');
   await until(async()=> (await text(b)).includes('пусто'));
   await b.locator('[name=markup]').fill('25');
@@ -737,7 +737,9 @@ async function exercise(ctx,popup) {
   await team.check('#outdated');
   assert.equal(await team.locator('#people article:visible').count(),1);
   await team.click('#people button.badge');
-  assert.match(await team.evaluate(()=>window.copied),/Мария.*1\.9\.0.*2\.0\.0/);
+  const reminder=await team.evaluate(()=>window.copied);
+  assert.match(reminder,/Мария.*1\.9\.0/);
+  assert(reminder.includes(manifest.version));
   await team.uncheck('#outdated');
   await team.evaluate(()=>notice(''));
   await preview(team,'moderator');
@@ -776,6 +778,84 @@ async function exercise(ctx,popup) {
   await go('feedback');
   await team.waitForSelector('#inboxStatus:text("Обращений пока нет")');
   console.log('Moderator role, delegation, version list, feedback privacy and demotion passed');
+  await switchUser('owner');
+  const fresh='https://new.a.example',replica='https://new.b.example';
+  await team.evaluate(async ([fresh,replica])=>{
+    const config={path:'/netcat/message.php',supplier:'span[id="select2-f_Provider-zz-container"]',
+      markup:'select[name="rate"]',code:'input[name="f_ItemID"]',save:'button.btn-sm',version:Date.now()};
+    await chrome.storage.local.set({
+      ['site:'+fresh]:{config,rows:[]},
+      ['site:'+replica]:{config:{...config,supplier:'ul.select2-selection__rendered'},rows:[],source:fresh}
+    });
+  },[fresh,replica]);
+  await teamSend({op:'teamSettings',origin:fresh,group:'original',write:true});
+  await teamSend({op:'publish',origin:fresh,group:'original'});
+  await teamSend({op:'teamSettings',origin:replica,group:'copy',write:false});
+  await teamSend({op:'publish',origin:replica,group:'copy'});
+  await teamSend({op:'install',origins:[fresh],write:true});
+  await teamSend({op:'install',origins:[replica],write:false});
+  await ctx.route('https://new.*.example/netcat/**',route=>{
+    const copy=route.request().url().startsWith(replica);
+    return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!DOCTYPE html>
+      <form onsubmit="event.preventDefault();this.reset()">
+        <input name="f_ItemID">
+        ${copy?'<ul class="select2-selection__rendered"><li class="select2-selection__choice">Восток</li></ul>':
+          '<select name="f_Provider"><option value="">Не выбран</option><option>Парус</option><option>Восток</option></select>'}
+        <select name="rate"><option value="">—</option>
+          <option value="1">25 %</option><option value="2">22% и минималка 7000 рублей</option></select>
+        <button type="button" class="btn-sm">Отмена</button>
+        <button type="submit" class="btn-sm"><span>Добавить</span></button>
+      </form>`});
+  });
+  const create=await ctx.newPage();
+  create.setDefaultTimeout(5000);
+  await create.goto(fresh+'/netcat/add.php?classID=1');
+  await until(async()=>(await text(create)).includes('Проверь поставщика'));
+  await create.selectOption('[name=f_Provider]','Восток');
+  await create.selectOption('[name=rate]','1');
+  await until(async()=>(await text(create)).includes('Проверь код 1С'));
+  await create.click('button span');
+  assert.equal((await store(fresh)).rows.length,0);
+  await create.fill('input','00101');
+  await create.selectOption('[name=f_Provider]','Парус');
+  await create.selectOption('[name=rate]','1');
+  await until(async()=>(await text(create)).includes('Обучение'));
+  await create.click('button[type=button]');
+  assert.equal((await store(fresh)).rows.length,0);
+  await create.fill('input','00102');
+  await create.selectOption('[name=f_Provider]','Восток');
+  await create.selectOption('[name=rate]','2');
+  await create.click('button span');
+  await until(async()=>!!(await store(fresh)).last?.syncedAt);
+  const saved=await store(fresh);
+  assert.equal(saved.rows.length,1);
+  assert.deepEqual(saved.rows[0].list,['min:22:7000']);
+  assert.deepEqual(saved.copies,{'code:00102':{name:'Восток',value:'min:22:7000'}});
+  assert.equal(await create.inputValue('input'),'');
+  assert.equal(await team.evaluate(async origin=>(await chrome.storage.local.get('sharedEntries')).sharedEntries
+    .filter(r=>r.origin===origin && r.code==='00102').length,fresh),1);
+  const copyPage=await ctx.newPage();
+  copyPage.setDefaultTimeout(5000);
+  await copyPage.goto(replica+'/netcat/add.php');
+  await copyPage.fill('input','00102');
+  await copyPage.selectOption('select','2');
+  await until(async()=>(await text(copyPage)).includes('Копия совпадает'));
+  await copyPage.selectOption('select','1');
+  await until(async()=>(await text(copyPage)).includes('Копия отличается'));
+  await create.fill('input','00103');
+  await create.selectOption('[name=f_Provider]','Парус');
+  await create.selectOption('[name=rate]','1');
+  await create.evaluate(()=>document.querySelector('form').requestSubmit());
+  await until(async()=>(await store(fresh)).last.code==='00103');
+  await create.goto(fresh+'/netcat/other.php');
+  await create.fill('input','00104');
+  await create.selectOption('[name=f_Provider]','Парус');
+  await create.selectOption('[name=rate]','1');
+  await create.click('button span');
+  assert.equal((await store(fresh)).last.code,'00103');
+  await create.close();
+  await copyPage.close();
+  console.log('Empty create form, changes after 1C input, first save, submit, sync, copy comparison and route isolation passed');
   const future = '2.10.0';
   await popup.evaluate(version=>chrome.storage.local.set({release:{version,notes:'Проверка',checked:Date.now()}}),future);
   await until(async()=>(await text(b)).includes(future));

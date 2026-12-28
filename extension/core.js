@@ -81,14 +81,14 @@
     return best;
   }
   // Dismissing a notice only closes the panel. The face still reflects the check.
-  function status({name,value,code,diff,stat},isCopy,error) {
+  function status({name,value,code,diff,stat,creating},isCopy,error) {
     const warn=title=>({mood:'warn',title,badge:'!'});
     const wait=(title,badge)=>({mood:'learn',title,badge});
     if(error) return warn('Проверь запись');
     if(diff?.supplier || diff?.markup) return warn('Копия отличается');
     if(!name || name.length>150) return warn('Проверь поставщика');
     if(value==null || stat.warn) return warn('Проверь наценку');
-    if((isCopy || code) && !codeId(code)) return warn('Проверь код 1С');
+    if((creating || isCopy || code) && !codeId(code)) return warn('Проверь код 1С');
     if(diff) return {mood:'ok',title:'Копия совпадает',badge:''};
     if(isCopy) return wait('Нет оригинала для сверки','?');
     if(stat.total<10) return wait('Обучение',`${stat.total} / 10`);

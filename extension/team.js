@@ -1,4 +1,5 @@
 const $=id=>document.getElementById(id);
+CloudHoliday.watch(document.querySelector('.mascot'));
 const target=new URLSearchParams(location.hash.slice(1)).get('site');
 const role=group=>group==='copy'?'Копии':'Оригиналы';
 const host=origin=>origin.startsWith('https://')?origin.slice(8):origin;

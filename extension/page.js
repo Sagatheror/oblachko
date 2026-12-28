@@ -5,12 +5,24 @@
   const M = MarkupMemory;
   let storeKey = 'site:' + location.origin, pickOrigin;
   const route = () => location.pathname.replace(/\/\d+(?=\/|$)/g, '/:id').replace(/\/$/, '');
+  // Netcat uses two endpoints for the same card. Keep the saved template
+  // intact and never enable lookalike forms on unrelated pages.
+  function cardRoute(path) {
+    const here=route();
+    const netcat=/\/netcat\/(?:message|add)\.php$/i;
+    if(path!==here && !(netcat.test(path) && netcat.test(here) &&
+      path.replace(netcat,'')===here.replace(netcat,''))) return null;
+    return /\/netcat\/add\.php$/i.test(here)?'create':'edit';
+  }
   const fields = 'input,select,textarea,[contenteditable=true],[role=combobox],.select2-selection__rendered,.select2-chosen,.chosen-single,.filter-option-inner-inner';
   const buttons = 'button,input[type=submit],input[type=button],input[type=image],a,[role=button],[onclick]';
   const single = (selector,root=document) => {
-    if (!CSS.supports(`selector(${selector})`)) return null;
-    const found = root.querySelectorAll(selector);
-    return found.length === 1 ? found[0] : null;
+    // CSS.supports(selector(...)) rejects selector lists, including the
+    // Select2 fallbacks needed before its visible widget has been mounted.
+    try {
+      const found = root.querySelectorAll(selector);
+      return found.length === 1 ? found[0] : null;
+    } catch {return null;}
   };
   // Select2 appends a random suffix to IDs when a select has a name but no ID.
   // Resolve templates made by older releases as well as newly selected fields.
@@ -32,8 +44,9 @@
   }
   function supplierText(el) {
     if(el.matches('select')) {
-      const labels=[...el.selectedOptions].filter(o=>!o.disabled && o.value).map(o=>M.supplier(o.label));
-      return labels.length>1 ? labels.join(', ') : M.supplier(read(el));
+      // An empty initial option can remain selected alongside the first
+      // real supplier in multi-selects on new cards.
+      return [...el.selectedOptions].map(optionText).filter(Boolean).map(M.supplier).join(', ');
     }
     if(el.matches('.select2-selection__rendered,.select2-chosen')) {
       const labels=[...el.querySelectorAll('.select2-selection__choice')];
@@ -65,12 +78,12 @@
     }
     return el.matches(buttons) && single(tag) === el ? tag : null;
   }
+  function optionText(item) {
+    return item && !item.disabled && item.value && !/^[-—\s]*(не выбран[ао]?|выберите( поставщика)?|нет)[-—\s]*$/i.test(item.label) ? M.clean(item.label) : '';
+  }
   function read(el) {
     if (!safe(el)) return '';
-    if (el.matches('select')) {
-      const item = el.selectedOptions[0];
-      return item && !item.disabled && item.value && !/^[-—\s]*(не выбран[ао]?|выберите( поставщика)?|нет)[-—\s]*$/i.test(item.label) ? M.clean(item.label) : '';
-    }
+    if (el.matches('select')) return optionText(el.selectedOptions[0]);
     return M.clean(el.value ?? el.innerText);
   }
   function node(tag, parent, text, cls) {
@@ -141,6 +154,7 @@
     .cloud .model.curious .eye.left{scale:1.13}
     .model.thinking .mouth{height:5%;top:61%;border:0;border-bottom:2px solid #1d3456;rotate:-12deg;left:46%;width:9%;background:none}
     .model.thinking .eye{translate:12% -10%}
+    .model.thinking .winter-hat{translate:-15% -3%}
     .cloud.grab .model .mouth{height:13%;width:8%;left:46%;background:#21395e;border-radius:50%}
     .cloud.grab .model .eye{scale:1.15;animation:none}
     .cloud.acknowledged .model.ok .eye.right{animation:none;height:7%;top:51%;border-radius:8px 8px 0 0;background:none;border-top:2px solid #293e59;box-shadow:none}
@@ -155,7 +169,7 @@
     .ack{position:absolute;bottom:0;left:2px;background:#087b5c;color:white;border:2px solid white;
       width:24px;border-radius:50%;font:700 14px/20px "Segoe UI",sans-serif}
     .flag,.upgrade{position:absolute;color:white;border-radius:20px;box-shadow:0 2px 6px #44329733;font:700 12px/20px "Segoe UI",sans-serif;white-space:nowrap}
-    .flag{top:-3%;right:-2%;border:2px solid white;background:linear-gradient(155deg,#8b7ce9,#5847b7 74%);padding:0 7px}
+    .flag{z-index:1;top:-3%;right:-2%;border:2px solid white;background:linear-gradient(155deg,#8b7ce9,#5847b7 74%);padding:0 7px}
     .model.warn .flag{background:linear-gradient(155deg,#ffc14a,#f27617 74%);padding:0;width:23px;font-size:17px;line-height:23px}
     .upgrade{bottom:-9px;left:50%;transform:translateX(-50%);padding:0 8px;background:#12675f}
     .bar .model{width:53px;filter:drop-shadow(0 2px 3px #315bae36);animation:none}
@@ -210,14 +224,14 @@
   function move(left,top) {
     Object.assign(host.style,{right:'auto',bottom:'auto',
       left:limit(left,5,innerWidth-host.offsetWidth-5)+'px',
-      top:limit(top,5,innerHeight-host.offsetHeight-15)+'px'});
+      top:limit(top,shape.querySelector('.winter-hat')?30:5,innerHeight-host.offsetHeight-15)+'px'});
   }
   function clamp() {
     if (!host.isConnected) return;
     if(host.style.left) move(host.offsetLeft,host.offsetTop);
     if(card.hidden) return;
     const r=host.getBoundingClientRect(), w=card.offsetWidth;
-    const gap=14;
+    const gap=shape.querySelector('.winter-hat')?28:14;
     const above=r.top-gap-5,below=innerHeight-r.bottom-gap-5;
     const side=Math.max(r.left,innerWidth-r.right)>w+gap+5;
     card.style.maxHeight=side?'94vh':Math.max(90,Math.max(above,below))+'px';
@@ -310,7 +324,11 @@
   }
   function header(container, title) {
     const bar = node('div',container,null,'bar');
-    if(container!==card) model(bar).className=shape.className;
+    if(container!==card) {
+      const mini=model(bar);
+      mini.className=shape.className;
+      globalThis.CloudHoliday?.decorate(mini);
+    }
     node('span',bar,title,'heading');
     if (container === card) movable(bar);
     return bar;
@@ -420,7 +438,8 @@
       if(data.team?.write) info.push(data.outbox?.length ? `В очереди: ${data.outbox.length}` : 'Запись в Firebase');
       node('div',parent,info.join(' · '),'note');
     }
-    if(code && !M.codeId(code)) node('div',parent,'Код 1С длиннее 100 символов. Сверка недоступна.','note');
+    if(state.creating && !M.codeId(code)) node('div',parent,'Для записи новой карточки нужен код 1С от 1 до 100 символов.','note');
+    else if(code && !M.codeId(code)) node('div',parent,'Код 1С длиннее 100 символов. Сверка недоступна.','note');
     else if(diff) node('div',parent,`Код 1С ${code}: совпадает с оригиналом. Источник: ${origin}.`,'note');
     else if (M.sources(data).length) node('div',parent,
       !M.codeId(code) ? 'Нет кода 1С для сверки.' : `Код 1С ${code}: в выбранных источниках нет оригинала.`,'note');
@@ -439,24 +458,45 @@
       update(true);
     } catch {pip?.close();pip=null;error = 'В этом браузере отдельное окно недоступно.'; update(true);}
   }
+  function saveButton(selector,form,creating) {
+    const configured=single(selector);
+    if(!creating && configured) return configured;
+    if(!form && !creating) return null;
+    const root=form||document;
+    const choices=CSS.supports(`selector(${selector})`)?[...root.querySelectorAll(selector)]:[];
+    if(!creating && choices.length===1) return choices[0];
+    const label=el=>M.clean(el.innerText||el.value||el.getAttribute('aria-label')||el.title);
+    const save=el=>/^сохранить(?:\s|$)/i.test(label(el));
+    const add=el=>/^(добавить|создать)(?: (товар|объект|запись|карточку))?(?: и .+)?[.!]?$/i.test(label(el));
+    if(creating) {
+      // The create button may have a different tag/class. Restrict fallback
+      // to the form containing all three fields, never to the entire page.
+      const candidates=form?[...new Set([...choices,...form.querySelectorAll('button,input[type=submit],input[type=button]')])]:choices;
+      const labeled=candidates.filter(el=>save(el) || add(el));
+      const submits=labeled.filter(el=>el.type==='submit');
+      if(submits.length===1) return submits[0];
+      if(labeled.length===1) return labeled[0];
+      if(labeled.length>1) return null;
+      return choices.length===1 && !label(choices[0])?choices[0]:null;
+    }
+    const labeled=choices.filter(save);
+    const submit=choices.filter(el=>el.type==='submit');
+    if(labeled.length===1) return labeled[0];
+    return !labeled.length && submit.length===1?submit[0]:null;
+  }
   function current(issues=[]) {
     const c = data?.config;
-    if (!c || c.path !== route()) return null;
+    const mode=c && cardRoute(c.path);
+    if(!mode) return null;
+    const creating=mode==='create';
     const markup=single(c.markup);
     const form=markup?.closest('form');
-    const supplier=supplierField(c.supplier,form||document) || (form && supplierField(c.supplier));
+    let supplier=supplierField(c.supplier,form||document) || (form && supplierField(c.supplier));
+    if(creating && !supplier && c.supplier==='ul.select2-selection__rendered')
+      supplier=single('select[name="f_Provider"],select[name="f_Provider[]"]',form||document);
     const codeEl=single(c.code,form||document) || (form && single(c.code));
-    let save=single(c.save);
-    if(!save && form && form.contains(codeEl) && form.contains(supplier)) {
-      save=single(c.save,form);
-      if(!save && CSS.supports(`selector(${c.save})`)) {
-        const choices=[...form.querySelectorAll(c.save)];
-        const labeled=choices.filter(el=>/^сохранить(?:\s|$)/i.test(M.clean(el.innerText||el.value||el.title)));
-        const submit=choices.filter(el=>el.type==='submit');
-        if(labeled.length===1) save=labeled[0];
-        else if(!labeled.length && submit.length===1) save=submit[0];
-      }
-    }
+    const cardForm=form && form.contains(codeEl) && form.contains(supplier)?form:null;
+    const save=creating && form && !cardForm?null:saveButton(c.save,cardForm,creating);
     if(!safe(supplier)) issues.push('Поставщик');
     if(!safe(markup)) issues.push('Наценка');
     if(!safe(codeEl)) issues.push('Код 1С');
@@ -483,7 +523,8 @@
       const legacy=M.compare(team.legacy,code,name,value,aliases);
       if(legacy) diff={...legacy,shared:true};
     }
-    return {name,value,raw,stat:M.stats(list,value),save,code,diff,sharedStats,sharedCard:!!diff?.shared};
+    return {name,value,raw,stat:M.stats(list,value),save,code,diff,sharedStats,sharedCard:!!diff?.shared,
+      creating,form:cardForm};
   }
   function diagnose(issues,force) {
     const pair='missing:'+issues.join(', ');
@@ -663,17 +704,32 @@
       if (picking) {picking.pop(); step(e.message);}
     }
   };
-  function saveClick(e) {
+  let clickedForm=null;
+  function saveCard(e) {
     if (!e.isTrusted || picking || e.target === host || !data?.config) return;
-    if (!e.target.closest?.(buttons)) return;
+    const submit=e.type==='submit';
+    if(submit ? e.target===clickedForm : !e.target.closest?.(buttons)) return;
+    // Read the live fields even if a debounced preview is still pending.
     const state = current();
-    if (!state?.save.contains(e.target)) return;
+    if(!state) return;
+    if(submit) {
+      if(e.target!==state.form || (e.submitter && e.submitter!==state.save)) return;
+    } else if(!state.save.contains(e.target)) return;
     const {name,value,code} = state;
+    if(state.creating && !M.codeId(code)) {
+      error = 'Запись пропущена: проверь код 1С новой карточки.';
+      return update();
+    }
     if (!name || name.length>150 || value == null) {
       error = 'Запись пропущена: проверь поставщика и формат наценки.';
       return update();
     }
     error = '';
+    if(!submit && state.form) {
+      // A native submit follows the click in the same task.
+      clickedForm=state.form;
+      setTimeout(()=>{clickedForm=null;},0);
+    }
     if (demo) {
       M.record(data,name,value,code);
       document.getElementById('status').textContent = `В примере сохранено: ${name} · ${M.percent(value)}`;
@@ -712,22 +768,35 @@
     window.addEventListener('pointermove',look,{passive:true});
     for(const type of ['keydown','pointerdown','scroll']) window.addEventListener(type,wake,{passive:true});
     window.addEventListener('resize',clamp);
-    window.addEventListener('click',saveClick,true);
-    window.addEventListener('input',e => {
+    function fieldChanged(e) {
       if (picking || !data?.config || e.target === host) return;
-      if (!e.target.matches?.([data.config.markup,data.config.supplier,data.config.code].join(','))) return;
+      const c=data.config;
+      if(!cardRoute(c.path) || (!e.target.matches?.([c.markup,c.supplier,c.code].join(',')) &&
+          !(e.target.matches?.('select') && supplierField(c.supplier)===e.target))) return;
       error = '';
       clearTimeout(timer);
-      timer = setTimeout(()=>{timer=null;update();},350);
-    },true);
+      timer = setTimeout(()=>{timer=null;update();},e.type==='change'?0:180);
+    }
+    window.addEventListener('click',saveCard,true);
+    window.addEventListener('submit',saveCard,true);
+    window.addEventListener('input',fieldChanged,true);
+    window.addEventListener('change',fieldChanged,true);
+    const stopHoliday=globalThis.CloudHoliday?.watch(shape,()=>{
+      if(pip) update(true);
+      clamp();
+    });
     // Frameworks sometimes change .value without dispatching input/change.
     const poll = setInterval(() => {
       if (!demo && !chrome.runtime?.id) {
         clearInterval(poll);
+        stopHoliday?.();
         data = null;
         drag = null;
         cancel();
-        window.removeEventListener('click',saveClick,true);
+        window.removeEventListener('click',saveCard,true);
+        window.removeEventListener('submit',saveCard,true);
+        window.removeEventListener('input',fieldChanged,true);
+        window.removeEventListener('change',fieldChanged,true);
         window.removeEventListener('pointermove',look);
         for(const type of ['keydown','pointerdown','scroll']) window.removeEventListener(type,wake);
         window.removeEventListener('resize',clamp);

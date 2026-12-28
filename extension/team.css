@@ -13,6 +13,7 @@ header{background:white;border-bottom:1px solid var(--line)}
 .product{font-weight:500;letter-spacing:0;font-size:15px;color:var(--muted);padding-left:17px;border-left:1px solid var(--line);margin-left:7px}
 .mascot{position:relative;display:grid;place-items:center;width:52px;height:44px}
 .mascot img{width:100%;filter:drop-shadow(0 3px 4px #2c5bd621)}
+.mascot .winter-hat{translate:0 9px}
 .mascot:before,.mascot:after{content:'';position:absolute;z-index:1}
 .mascot:before{width:4px;height:6px;top:20px;left:16px;background:#1a3e68;border-radius:100%;box-shadow:16px 0 #1a3e68}
 .mascot:after{width:8px;height:4px;border:2px solid #1a3e68;border-top:0;border-radius:0 0 10px 10px;top:26px}

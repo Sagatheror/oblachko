@@ -1,4 +1,5 @@
 const $=id=>document.getElementById(id);
+CloudHoliday.watch($('face'));
 const T=TeamMemory,M=MarkupMemory;
 const host=origin=>origin.replace(/^https:\/\//,'');
 const fail=err=>{
@@ -204,7 +205,7 @@ async function init() {
     const permission=origin!==actual?pattern:match;
     if(!await chrome.permissions.request({origins:[permission]})) throw Error('Нет доступа к сайту.');
     if(data?.config && !enabled) return send(origin===actual?'restoreAccess':'cities',origin,{enable:true});
-    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','page.js']});
+    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','holiday.js','page.js']});
     await chrome.tabs.sendMessage(tab.id,{op:'pick',origin});
     window.close();
   });
