@@ -4,44 +4,76 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Облачко · Общая память</title>
 <link rel="stylesheet" href="team.css">
-<main>
-  <header>
-    <div class="brand"><img src="cloud48.png" alt="">Облачко</div>
+<body>
+  <header><div class="bar">
+    <div class="brand"><span class="mascot"><img src="cloud3d.png" alt=""></span>Облачко <span class="product">Общая память</span></div>
     <details id="profile" hidden>
-      <summary><span id="who"></span> · Аккаунт</summary>
+      <summary aria-label="Аккаунт"><span id="initial"></span><span><b id="who"></b><small id="myRole"></small></span><svg width="16" height="16" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
       <div class="account">
         <p>Твой код для доступа</p><code id="uid"></code>
         <div class="line"><button id="copy">Копировать код</button><button class="link danger" id="logout">Выйти</button></div>
       </div>
     </details>
-  </header>
+  </div></header>
+<main>
   <section id="login" hidden>
     <h1>Общая память</h1>
-    <p>Войди, чтобы подключить готовые сайты и историю команды. Если ты здесь впервые, создай аккаунт и передай свой код владельцу.</p>
+    <p>Войди, чтобы подключить сайты команды. Здесь впервые? Создай аккаунт и передай свой код владельцу или модератору.</p>
     <label>Почта<input type="email" id="email" autocomplete="username"></label>
     <label>Пароль<input type="password" id="password" autocomplete="current-password" placeholder="От 6 символов"></label>
     <div class="actions"><button id="enter" class="primary">Войти</button><button id="register">Создать аккаунт</button></div>
   </section>
   <div id="connected" hidden>
-    <div class="line heading">
-      <div><h1>Общая память</h1><p id="status" role="status"></p></div>
-      <button id="refresh"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg> Обновить</button>
-    </div>
+    <aside>
+      <nav id="menu" aria-label="Общая память" hidden>
+        <button data-view="home"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.1m3 0h.1"/></svg>Мои сайты</button>
+        <button data-view="aliases"><svg viewBox="0 0 24 24"><path d="M3 20V5l10-2v17M13 9h7v11M1 20h22M7 8h2m-2 4h2m-2 4h2m7-3h1m-1 3h1"/></svg>Поставщики</button>
+        <button data-view="feedback"><svg viewBox="0 0 24 24"><path d="M4 21v-4a4 4 0 0 1-2-3V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H9zM7 9h10M7 13h6"/></svg><span id="feedbackLabel">Обратная связь</span></button>
+        <span class="navTitle" id="adminTitle" hidden>Управление</span>
+        <button data-view="owner" hidden><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5"/></svg>Сотрудники</button>
+        <button data-view="dashboard" hidden><svg viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></svg>Статистика</button>
+        <button data-view="journal" hidden><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2"/></svg>Журнал действий</button>
+      </nav>
+      <div class="sync">
+        <p id="status" role="status"></p>
+        <button id="refresh"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg> Обновить</button>
+      </div>
+    </aside>
+    <div class="content">
     <p id="error" role="alert"></p>
     <section id="waiting" hidden>
       <h2>Подключение к команде</h2>
-      <p>Передай владельцу код из меню «Аккаунт». Когда он выдаст доступ, нажми «Обновить».</p>
+      <p>Передай код из меню аккаунта владельцу или модератору. Когда тебе выдадут доступ, нажми «Обновить».</p>
     </section>
     <div id="workspace" hidden>
+      <div id="home">
+      <div class="line heading"><h1>Мои сайты</h1><button class="link" id="help" aria-expanded="false">Как работает обмен?</button></div>
+      <section id="explain" hidden>
+        <p>Здесь собраны поставщики и уникальные коды 1С команды. Личная история и очередь видны в настройках сайта.</p>
+        <p>При включённой записи команда получает данные сохранений и пары поставщиков. Владелец видит число карточек, результаты проверок, время синхронизации и журнал отправленных действий. Версия расширения видна владельцу и модераторам.</p>
+        <p>Шаблоны обновляются каждые 5 минут. Если поменять поля, роль или источники вручную, автообновление этого сайта приостановится.</p>
+      </section>
       <div class="metrics" aria-label="Данные команды в Firebase">
         <div class="stat"><span class="symbol"><svg width="23" height="23" viewBox="0 0 24 24"><path d="M4 20V4h10v16M14 9h6v11M2 20h20M8 8h2M8 12h2M8 16h2"/></svg></span><div><b id="vendors">0</b>Поставщики</div></div>
         <div class="stat"><span class="symbol"><svg width="23" height="23" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg></span><div><b id="originals">0</b>Оригиналы</div></div>
         <div class="stat"><span class="symbol"><svg width="23" height="23" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1"/></svg></span><div><b id="copies">0</b>Копии</div></div>
       </div>
-      <p class="detail">Здесь только данные из Firebase. Оригиналы и копии считаются по уникальным кодам 1С.</p>
-      <section id="dashboard" hidden>
-        <details>
-          <summary>Панель руководителя</summary>
+      <section id="templates" hidden>
+        <h2>Подключить сайты команды</h2>
+        <p>Выбери готовые шаблоны и разреши доступ в браузере.</p>
+        <div id="list"></div>
+        <label class="check"><input type="checkbox" id="contribute" checked>Отправлять новые сохранения в общую память</label>
+        <p>Команда увидит поставщика, наценку, код 1С, роль и адрес сайта оригинала, время, твой код и пары названий. Владелец увидит результаты проверок, время синхронизации и журнал отправленных действий. Версию увидят владелец и модераторы. Сними галочку для работы в режиме чтения.</p>
+        <div class="actions"><button class="primary" id="install">Подключить выбранные сайты</button></div>
+      </section>
+      <h2 class="subheading">На этом устройстве <span id="siteCount"></span></h2>
+      <div id="sites"></div>
+      <section id="empty"><p>Сайтов пока нет. Подключи шаблон команды или выбери поля через значок «Облачка» в карточке товара.</p></section>
+      <p class="privacy" id="privacy" hidden>При включённой записи владелец видит результаты проверок и время синхронизации. Версия расширения видна владельцу и модераторам.</p>
+      </div>
+      <div id="dashboard" hidden>
+        <h1>Статистика</h1>
+        <section>
           <div class="line period">
             <label>Период<select id="period"><option value="1">Сегодня</option><option value="7" selected>7 дней</option><option value="30">30 дней</option><option value="0">Всё время</option></select></label>
             <button id="refreshReport">Обновить отчёт</button>
@@ -57,11 +89,11 @@
             <p class="detail">Карточки — уникальные коды 1С с учётом группы и известного сайта. Записи — переданные в Firebase нажатия «Сохранить». Успех на сайте не проверяется. Предупреждение учитывается один раз на запись, даже если его исправили до сохранения. Подтверждение названий считается отдельно.</p>
             <p class="detail">В отчёте действующие сотрудники и владелец. Версия и время последнего обмена с Firebase показаны независимо от периода. «—» означает отсутствие сведений. Результаты проверок доступны после обновления до 1.7.1.</p>
           </div>
-        </details>
-      </section>
-      <section id="journal" hidden>
-        <details>
-          <summary>Журнал действий</summary>
+        </section>
+      </div>
+      <div id="journal" hidden>
+        <h1>Журнал действий</h1>
+        <section>
           <p class="detail">Последние 500 событий общей памяти с версии 1.9.0. Время указано по часам устройства. «Сохранить» означает нажатие кнопки в карточке. Отменённые записи остаются в журнале.</p>
           <div class="actions period">
             <label>Действие<select id="kind">
@@ -74,42 +106,47 @@
           <p id="logStatus" role="status"></p>
           <div id="events"></div>
           <button id="moreEvents" class="link" hidden>Показать ещё</button>
-        </details>
-      </section>
-      <section id="templates" hidden>
-        <h2>Доступны готовые сайты</h2>
-        <p>Подключи нужные сайты и разреши доступ в браузере. Поля и кнопки уже выбраны.</p>
-        <div id="list"></div>
-        <label class="check"><input type="checkbox" id="contribute" checked>Отправлять новые сохранения в Firebase</label>
-        <p>Команда увидит поставщика, наценку, код 1С, роль сайта, адрес сайта оригинала, время, твой код и подтверждённые пары названий. Владелец увидит результаты проверок, время синхронизации и версию расширения. В журнале останутся отправленные записи, пары и отмены. Сними галочку, чтобы сохранять изменения только на устройстве.</p>
-        <div class="actions"><button class="primary" id="install">Подключить выбранные сайты</button></div>
-      </section>
-      <div class="subheading">
-        <h2>Мои сайты</h2>
-        <p>При включённой записи владелец видит число карточек, предупреждения и исправления при сохранении, версию расширения и время синхронизации. В журнале владельца остаются отправленные записи, пары поставщиков и их отмены. Личные записи туда не попадают.</p>
-        <p>Подключённые шаблоны обновляются каждые 5 минут. Если выбрать поля или источники вручную, автоматическое обновление этого сайта приостановится.</p>
+        </section>
       </div>
-      <div id="sites"></div>
-      <p id="empty">Сайтов пока нет. Подключи готовый шаблон или выбери поля через значок «Облачка» в карточке товара.</p>
-      <section id="aliases" hidden>
-        <details>
-          <summary>Подтверждённые названия поставщиков · <span id="pairCount"></span></summary>
-          <p>Пары действуют для всей команды. Отменить подтверждение может его автор или владелец.</p>
+      <div id="aliases" hidden>
+        <h1>Поставщики</h1>
+        <section>
+          <h2>Подтверждённые пары · <span id="pairCount"></span></h2>
+          <p>Эти названия считаются равнозначными для всей команды. Отменить пару может её автор или владелец.</p>
           <div id="pairs"></div>
-        </details>
-      </section>
-      <section id="owner" hidden>
-        <details>
-          <summary>Доступ сотрудников</summary>
-          <p>Проверь код лично. Сотрудник сможет читать общие данные и добавлять свои записи.</p>
+        </section>
+      </div>
+      <div id="owner" hidden>
+        <div class="line heading"><h1>Сотрудники</h1><button id="invite" class="primary" aria-expanded="false">+ Выдать доступ</button></div>
+        <section id="inviteForm" hidden>
+          <h2>Новый сотрудник</h2>
+          <p>Сверь код из меню аккаунта с сотрудником лично. Он получит доступ к общей памяти.</p>
           <div class="actions">
             <label>Имя<input id="name" maxlength="100"></label>
-            <label>Код сотрудника<input id="member" spellcheck="false" autocomplete="off"></label>
-            <button id="allow" class="primary">Выдать доступ</button>
+            <label>Код сотрудника<input id="member" maxlength="128" spellcheck="false" autocomplete="off"></label>
+            <button id="allow" class="primary">Добавить</button>
           </div>
-          <div id="people"></div>
-        </details>
-      </section>
+        </section>
+        <div class="line filters"><input type="search" id="searchPeople" placeholder="Поиск по имени или коду" aria-label="Поиск сотрудников"><label class="check"><input type="checkbox" id="outdated">Нужно обновить</label></div>
+        <div id="people"></div>
+        <p id="peopleStatus" role="status"></p>
+        <p class="privacy" id="versionHelp"></p>
+      </div>
+      <div id="feedback" hidden>
+        <div class="line heading"><h1 id="feedbackHeading">Обратная связь</h1><button class="primary" id="compose" aria-expanded="false">+ Написать</button></div>
+        <section id="composeForm" hidden>
+          <label>Тема<select id="type"><option value="problem">Проблема</option><option value="idea">Пожелание</option></select></label>
+          <label>Сообщение<textarea id="message" rows="4" maxlength="2000" placeholder="Что произошло или что хочется улучшить?"></textarea></label>
+          <p>Владелец и модераторы увидят твоё имя и сообщение. Не указывай пароли и личные данные клиентов.</p>
+          <div class="line"><button class="primary" id="submitFeedback">Отправить</button><small id="chars"></small></div>
+        </section>
+        <div class="line subheading"><h2 id="inboxTitle">Мои обращения</h2>
+          <select id="filter" aria-label="Статус обращения"><option value="">Все статусы</option><option value="open">Новые</option><option value="working">В работе</option><option value="done">Решённые</option></select>
+        </div>
+        <p id="inboxStatus" role="status"></p>
+        <div id="tickets"></div>
+      </div>
+    </div>
     </div>
   </div>
   <div id="notice" role="status"></div>
@@ -117,9 +154,12 @@
 <template id="siteCard">
   <article>
     <div class="site-title">
-      <div class="title"><h3></h3><span class="role"></span><small hidden>Текущий сайт</small></div>
+      <div class="site-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
+      <div class="title"><h3></h3><div><span class="role"></span><small hidden>Текущий сайт</small></div></div>
       <span class="badge"></span>
+      <button class="edit" aria-expanded="false">Настроить сайт</button>
     </div>
+    <div class="editor" hidden>
     <p class="detail"></p>
     <p class="hint"></p>
     <div class="facts">
@@ -130,9 +170,7 @@
     <div class="tools">
       <button class="toggle"></button>
       <button class="history">Отправить историю в Firebase</button>
-      <button class="link edit" aria-expanded="false">Настроить сайт</button>
     </div>
-    <div class="editor" hidden>
       <div class="actions">
         <label>Роль сайта<select class="group"><option value="original">Оригиналы</option><option value="copy">Копии</option></select></label>
         <label>Обмен с командой<select class="mode"><option value="write">Чтение и запись</option><option value="read">Только чтение</option><option value="local">Только на устройстве</option></select></label>
@@ -150,5 +188,7 @@
 </template>
 <script src="core.js"></script>
 <script src="memory.js"></script>
+<script src="releases.js"></script>
 <script src="team.js"></script>
+</body>
 </html>

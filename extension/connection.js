@@ -67,7 +67,7 @@
       method:write?'PATCH':'GET',body:write?JSON.stringify(body):undefined});
     if(!r.ok) {
       const denied=r.status===401 || r.status===403;
-      throw Object.assign(Error(denied?(write?'Firebase отклонила запись. Проверь права и повтори обмен.':'Нет доступа. Передай свой код владельцу или войди заново.'):
+      throw Object.assign(Error(denied?(write?'Firebase отклонила запись. Проверь права и повтори обмен.':'Нет доступа. Передай свой код владельцу или модератору либо войди заново.'):
         `Firebase: ошибка ${r.status}.`),{denied,write});
     }
     if(!write) return r.json();
@@ -82,6 +82,64 @@
   }
   async function change(s,patch,kind,detail) {
     return request(s,'',{...patch,...activity(s,kind,detail)});
+  }
+  // Only the owner can read this list without being on it. Version 1.x
+  // probes /members without a query to determine ownership; keep that private.
+  async function access(s) {
+    try {
+      const moderators=await request(s,'moderators')||{};
+      return {role:moderators[s.uid]===true?'moderator':'owner',moderators};
+    } catch(e) {
+      if(e.denied) return {role:'employee'};
+      throw e;
+    }
+  }
+  const members=s=>request(s,'members',undefined,'&orderBy=%22%24value%22').then(rows=>rows||{});
+  async function directory(s) {
+    const names=await members(s);
+    const ids=Object.keys(names),versions=[];
+    // Read just the leaves allowed to moderators, including pre-2.0 reports.
+    for(let i=0;i<ids.length;i+=8) {
+      versions.push(...await Promise.all(ids.slice(i,i+8).map(async uid=>
+        [uid,await request(s,`reports/${uid}/version`)])));
+    }
+    return {names,versions:Object.fromEntries(versions)};
+  }
+  function submit(s,type,text) {
+    if(!['idea','problem'].includes(type) || typeof text!=='string' || !text.trim() || text.length>2000)
+      throw Error('Напиши от 1 до 2000 символов.');
+    return request(s,`feedback/${s.uid}`,{[crypto.randomUUID()]:{type,text:text.trim(),at:{'.sv':'timestamp'}}});
+  }
+  function answer(s,{uid,id,state,text,rev}) {
+    if(!validUid(uid) || !/^[a-f0-9-]{36}$/.test(id) || !['open','working','done'].includes(state) ||
+       typeof text!=='string' || text.length>2000 || !Number.isSafeInteger(rev) || rev<0)
+      throw Error('Проверь статус и текст ответа.');
+    return request(s,`feedback/${uid}/${id}`,{reply:{state,text:text.trim(),rev:rev+1,by:s.uid,at:{'.sv':'timestamp'}}});
+  }
+  const validUid=uid=>typeof uid==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(uid);
+  async function manage(s,m) {
+    if(!validUid(m.uid) || m.uid===s.uid) throw Error('Проверь код сотрудника.');
+    const {role,moderators}=await access(s);
+    if(role==='employee') throw Error('Нет доступа к управлению сотрудниками.');
+    const names=await members(s),exists=Object.hasOwn(names,m.uid);
+    const mod=moderators[m.uid]===true;
+    const detail=`${names[m.uid]} · ${m.uid.slice(-6)}`;
+    if(m.op==='setModerator') {
+      if(role!=='owner' || !exists || typeof m.enable!=='boolean' || mod===m.enable)
+        throw Error('Проверь роль и обнови список сотрудников.');
+      return change(s,{['moderators/'+m.uid]:m.enable||null},m.enable?'promote':'demote',detail);
+    }
+    if(exists && role!=='owner') throw Error('У этого сотрудника уже есть доступ.');
+    if(m.name===null) {
+      if(!exists || mod) throw Error('Сначала верни сотруднику обычную роль.');
+      return change(s,{['members/'+m.uid]:null},'revoke',detail);
+    }
+    if(typeof m.name!=='string' || !m.name.trim() || m.name.length>100) throw Error('Проверь имя.');
+    if(exists && !m.rename) throw Error('У этого сотрудника уже есть доступ.');
+    if(!exists && m.rename) throw Error('Обнови список сотрудников.');
+    const name=m.name.trim();
+    return change(s,{['members/'+m.uid]:name},exists?'rename':'grant',
+      `${exists?names[m.uid]+' → ':''}${name} · ${m.uid.slice(-6)}`);
   }
   async function journal(s,members) {
     const result=await request(s,'activity',undefined,'&orderBy=%22at%22&limitToLast=500');
@@ -138,5 +196,6 @@
     await change(s,{['team/templates/'+id]:text,'team/revision':crypto.randomUUID()},kind,
       `${template.origin} · ${template.group==='copy'?'Копии':'Оригиналы'}`);
   }
-  globalThis.TeamConnection={credential,login,session,request,exchange,publish,change,journal,describeCard};
+  globalThis.TeamConnection={credential,login,session,request,exchange,publish,change,journal,describeCard,
+    access,members,directory,manage,submit,answer};
 })();

@@ -1,10 +1,42 @@
 {
   "rules": {
     "members": {
-      ".read": "auth != null && auth.uid === 'OWNER_UID'",
+      ".indexOn": ".value",
+      ".read": "auth != null && (auth.uid === 'OWNER_UID' || (query.orderByValue && root.child('moderators').child(auth.uid).val() === true))",
       "$uid": {
-        ".write": "auth != null && auth.uid === 'OWNER_UID'",
+        ".write": "auth != null && $uid !== 'OWNER_UID' && ((auth.uid === 'OWNER_UID' && (newData.exists() || !root.child('moderators').child($uid).exists())) || (root.child('moderators').child(auth.uid).val() === true && !data.exists() && newData.exists()))",
         ".validate": "$uid.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+      }
+    },
+    "moderators": {
+      ".read": "auth != null && (auth.uid === 'OWNER_UID' || data.child(auth.uid).val() === true)",
+      "$uid": {
+        ".write": "auth != null && auth.uid === 'OWNER_UID' && $uid !== 'OWNER_UID'",
+        ".validate": "newData.val() === true && newData.parent().parent().child('members').child($uid).exists()"
+      }
+    },
+    "feedback": {
+      ".read": "auth != null && (auth.uid === 'OWNER_UID' || root.child('moderators').child(auth.uid).val() === true)",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && root.child('members').child(auth.uid).exists()",
+        "$id": {
+          ".write": "auth != null && auth.uid === $uid && root.child('members').child(auth.uid).exists() && !data.exists() && !newData.child('reply').exists()",
+          ".validate": "$id.matches(/^[a-f0-9-]{36}$/) && newData.hasChildren(['type','text','at'])",
+          "type": {".validate": "newData.val() === 'problem' || newData.val() === 'idea'"},
+          "text": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 2000"},
+          "at": {".validate": "newData.val() === now"},
+          "reply": {
+            ".write": "auth != null && (auth.uid === 'OWNER_UID' || root.child('moderators').child(auth.uid).val() === true) && data.parent().exists() && newData.exists()",
+            ".validate": "newData.hasChildren(['state','text','at','rev','by']) && newData.child('by').val() === auth.uid && newData.child('at').val() === now && newData.child('rev').val() === (data.exists() ? data.child('rev').val() + 1 : 1)",
+            "state": {".validate": "newData.val() === 'open' || newData.val() === 'working' || newData.val() === 'done'"},
+            "text": {".validate": "newData.isString() && newData.val().length <= 2000"},
+            "at": {".validate": "newData.isNumber()"},
+            "rev": {".validate": "newData.isNumber()"},
+            "by": {".validate": "newData.isString()"},
+            "$other": {".validate": false}
+          },
+          "$other": {".validate": false}
+        }
       }
     },
     "reports": {
@@ -12,7 +44,10 @@
       "$uid": {
         ".write": "auth != null && auth.uid === $uid && (auth.uid === 'OWNER_UID' || root.child('members').child(auth.uid).exists())",
         "at": {".validate": "newData.isNumber() && newData.val() >= now - 60000 && newData.val() <= now + 5000"},
-        "version": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,5}[.][0-9]{1,5}[.][0-9]{1,5}$/)"},
+        "version": {
+          ".read": "auth != null && root.child('moderators').child(auth.uid).val() === true && root.child('members').child($uid).exists()",
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,5}[.][0-9]{1,5}[.][0-9]{1,5}$/)"
+        },
         "checks": {
           "$id": {".validate": "$id.matches(/^[a-f0-9-]{36}$/) && (newData.val() === 'ok' || newData.val() === 'warn' || newData.val() === 'fixed' || newData.val() === 'accepted')"}
         },
@@ -26,7 +61,7 @@
         ".write": "auth != null && newData.exists() && newData.child('uid').val() === auth.uid && (auth.uid === 'OWNER_UID' || root.child('members').child(auth.uid).exists()) && (!data.exists() || data.child('uid').val() === auth.uid)",
         ".validate": "$id.matches(/^[a-f0-9-]{36}$/) && newData.hasChildren(['uid','kind','detail','at'])",
         "uid": {".validate": "newData.val() === auth.uid"},
-        "kind": {".validate": "(!data.exists() || newData.val() === data.val()) && (newData.val().matches(/^(save|undo|alias|unpair)$/) || (auth.uid === 'OWNER_UID' && newData.val().matches(/^(grant|revoke|rename|template|history)$/)))"},
+        "kind": {".validate": "(!data.exists() || newData.val() === data.val()) && (newData.val().matches(/^(save|undo|alias|unpair)$/) || (newData.val() === 'grant' && root.child('moderators').child(auth.uid).val() === true) || (auth.uid === 'OWNER_UID' && newData.val().matches(/^(grant|revoke|rename|template|history|promote|demote)$/)))"},
         "detail": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 800 && (!data.exists() || newData.val() === data.val())"},
         "at": {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now + 300000 && (!data.exists() || newData.val() === data.val())"},
         "$other": {".validate": false}

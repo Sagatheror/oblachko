@@ -155,17 +155,19 @@ async function settings(m) {
     await exchange();
     return;
   }
-  if(m.op==='members' || m.op==='member') {
+  if(['access','member','setModerator','directory','feedback','submit','answer'].includes(m.op)) {
     const s=await C.session();
-    if(m.op==='member') {
-      if(!/^[a-zA-Z0-9_-]{1,128}$/.test(m.uid) || m.uid===s.uid) throw Error('Проверь код сотрудника.');
-      const old=await C.request(s,'members')||{};
-      const kind=m.name===null?'revoke':old[m.uid]?'rename':'grant';
-      const names=kind==='rename'?`${old[m.uid]} → ${m.name}`:m.name||old[m.uid]||'Сотрудник';
-      await C.change(s,{['members/'+m.uid]:m.name},kind,`${names} · ${m.uid.slice(-6)}`);
+    if(!s || s.uid!==m.account) throw Error('Аккаунт изменился. Обнови страницу.');
+    if(m.op==='access') return C.access(s);
+    if(m.op==='directory') return C.directory(s);
+    if(m.op==='submit') return C.submit(s,m.type,m.text);
+    if(m.op==='answer') return C.answer(s,m);
+    if(m.op==='feedback') {
+      if(!m.all) return {items:{[s.uid]:await C.request(s,'feedback/'+s.uid)||{}}};
+      const [items,names]=await Promise.all([C.request(s,'feedback'),C.members(s)]);
+      return {items:items||{},names};
     }
-    try {return (await C.request(s,'members'))||{};}
-    catch(e) {if(e.denied) return null; throw e;}
+    return C.manage(s,m);
   }
   const id='site:'+m.origin;
   if(m.op==='publish' || m.op==='history') {

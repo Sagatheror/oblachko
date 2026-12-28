@@ -13,6 +13,8 @@ fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
 function fakeFirebase() {
   const live=globalThis.fetch;
   const accounts={},members={},reports={},activity={},team={entries:{},templates:{},aliases:{}};
+  const moderators={},feedback={};
+  globalThis.testVersion=(uid,version)=>writeReport(uid,'version',version);
   globalThis.rejectNextWrite=false;
   globalThis.publishTestButton=(origin,save)=>{
     for(const [id,raw] of Object.entries(team.templates)) {
@@ -43,9 +45,26 @@ function fakeFirebase() {
     }
     if(!u.hostname.endsWith('.firebasedatabase.app')) return live(url,options);
     const uid=u.searchParams.get('auth'),owner=uid==='owner',path=u.pathname;
-    if(!accounts[uid] || (!owner && (!members[uid] || ['/members.json','/reports.json','/activity.json'].includes(path)))) {
+    const manager=owner || moderators[uid]===true;
+    if(!accounts[uid] || (!owner && (!members[uid] || ['/reports.json','/activity.json'].includes(path))) ||
+      (!manager && ['/moderators.json','/feedback.json','/members.json'].includes(path)) ||
+      (!owner && path==='/members.json' && u.searchParams.get('orderBy')!=='"$value"')) {
       return new Response(null,{status:401});
     }
+    if(path==='/moderators.json') return Response.json(moderators);
+    if(path==='/feedback.json') return Response.json(feedback);
+    if(path.startsWith('/feedback/')) {
+      const [user,id]=path.slice(10,-5).split('/');
+      if(uid!==user && !manager) return new Response(null,{status:401});
+      const box=feedback[user]??={};
+      if(options.method!=='PATCH') return Response.json(box);
+      const body=JSON.parse(options.body);
+      if(id && manager) box[id].reply={...body.reply,at:Date.now()};
+      else if(!id && uid===user) for(const [key,item] of Object.entries(body)) box[key]={...item,at:Date.now()};
+      else throw Error('Forbidden feedback write');
+      return new Response(null,{status:204});
+    }
+    if(path.endsWith('/version.json') && manager) return Response.json(reports[path.split('/')[2]]?.version||null);
     if(options.method==='PATCH') {
       if(globalThis.rejectNextWrite && path==='/.json') {
         globalThis.rejectNextWrite=false;
@@ -57,7 +76,12 @@ function fakeFirebase() {
         for(const [k,v] of Object.entries(changes)) writeReport(uid,k,v);
       } else for(let [k,v] of Object.entries(changes)) {
         if(path==='/.json') {
-          if(k.startsWith('members/') && owner) {
+          if(k.startsWith('moderators/') && owner) {
+            if(v===null) delete moderators[k.slice(11)];
+            else moderators[k.slice(11)]=v;
+            continue;
+          }
+          if(k.startsWith('members/') && manager) {
             if(v===null) delete members[k.slice(8)];
             else members[k.slice(8)]=v;
             continue;
@@ -263,6 +287,7 @@ async function exercise(ctx,popup) {
   const live = await popup.evaluate(async()=> (await chrome.storage.local.get('release')).release);
   console.log('Live check:',live);
   const team=await ctx.newPage();
+  const go=view=>team.click(`[data-view="${view}"]`);
   team.setDefaultTimeout(5000);
   team.on('dialog',d=>d.accept());
   await team.goto(popup.url().replace('popup.html','team.html')+'#site='+encodeURIComponent(originB));
@@ -279,17 +304,18 @@ async function exercise(ctx,popup) {
     await chrome.storage.local.set({[k]:data});
   });
   await login('owner');
-  await team.waitForSelector('#owner:visible');
-  await team.click('#owner summary');
-  await team.fill('#name','Тест');
+  await go('owner');
+  await team.click('#invite');
+  await team.fill('#name','Анна');
   await team.fill('#member','employee');
   await team.click('#allow');
   await team.waitForSelector('#people button');
-  await team.click('#owner summary');
+  await go('home');
   const site=origin=>team.locator(`[data-origin="${origin}"]`);
   assert.equal(await team.locator('#sites article').first().getAttribute('data-origin'),originB);
   assert.equal(await site(originB).locator('.role').textContent(),'Копии');
   assert.equal(await site(originB).locator('.badge').textContent(),'Только чтение');
+  await site(originA).locator('.edit').click();
   await site(originA).locator('.toggle').click();
   await until(async()=>!!(await store(originA)).team?.write);
   await site(originA).locator('.edit').click();
@@ -309,13 +335,17 @@ async function exercise(ctx,popup) {
   if(process.env.OBL_PREVIEW) {
     await popup.setViewportSize({width:400,height:600});
     await popup.screenshot({path:path.join(process.env.OBL_PREVIEW,'popup.png'),fullPage:true});
-    await team.setViewportSize({width:980,height:940});
+    await site(originA).locator('.edit').click();
+    await team.setViewportSize({width:1260,height:760});
+    await team.evaluate(()=>notice(''));
     await team.screenshot({path:path.join(process.env.OBL_PREVIEW,'team.png'),fullPage:true});
     await team.setViewportSize({width:385,height:840});
     await team.screenshot({path:path.join(process.env.OBL_PREVIEW,'team-mobile.png'),fullPage:true});
     await team.setViewportSize({width:1100,height:840});
+    await site(originA).locator('.edit').click();
   }
   for(const origin of [originA,originB]) {
+    if(await site(origin).locator('.editor').isHidden()) await site(origin).locator('.edit').click();
     await site(origin).locator('.history').click();
     await until(async()=>await site(origin).locator('.history').isHidden());
     assert.equal((await store(origin)).team?.write||false,origin===originA);
@@ -323,6 +353,12 @@ async function exercise(ctx,popup) {
   assert.equal(await team.textContent('#vendors'),'2');
   assert.equal(await team.textContent('#originals'),'1');
   assert.equal(await team.textContent('#copies'),'1');
+  if(process.env.OBL_PREVIEW) {
+    for(const origin of [originA,originB]) await site(origin).locator('.edit').click();
+    await team.evaluate(()=>notice(''));
+    await preview(team,'overview');
+    await site(originB).locator('.edit').click();
+  }
   await site(originB).locator('.toggle').click();
   await until(async()=>!!(await store(originB)).team?.write);
   await team.click('#profile summary');
@@ -334,11 +370,23 @@ async function exercise(ctx,popup) {
   });
   await login('employee');
   await team.waitForSelector('#install:visible');
+  await team.waitForSelector('#myRole:text("Сотрудник")');
+  assert(await team.locator('[data-view="owner"]').isHidden());
   assert(await team.locator('#owner').isHidden());
   assert(await team.locator('#dashboard').isHidden());
   assert(await team.locator('#journal').isHidden());
   assert((await team.evaluate(()=>chrome.runtime.sendMessage({op:'journal'}))).error);
   assert((await team.evaluate(()=>chrome.runtime.sendMessage({op:'dashboard',days:7}))).error);
+  await go('feedback');
+  await team.fill('#message','После смены поставщика не вижу подсказку. Как её вернуть?');
+  await team.click('#submitFeedback');
+  await team.waitForSelector('#tickets article');
+  await team.click('#compose');
+  await team.selectOption('#type','idea');
+  await team.fill('#message','Можно добавить поиск по сайтам?');
+  await team.click('#submitFeedback');
+  await team.waitForSelector('#tickets article:nth-child(2)');
+  await go('home');
   await team.click('#install');
   await until(async()=>!!(await store(originA))?.config);
   assert.equal((await store(originA)).rows.length,0);
@@ -526,16 +574,15 @@ async function exercise(ctx,popup) {
     assert(r.ok,r.error);
   };
   await switchUser('owner');
-  await team.waitForSelector('#owner:visible');
-  await team.click('#dashboard summary');
+  await go('dashboard');
   await team.waitForSelector('#reportResult:visible');
-  const employee=team.locator('#reportRows tr').filter({hasText:'Тест'});
+  const employee=team.locator('#reportRows tr').filter({hasText:'Анна'});
   const results=await employee.locator('td').allTextContents();
   assert.deepEqual(results.slice(1,6),['4','5','3','1',manifest.version]);
   assert.notEqual(results[6],'—');
   assert.match(await team.textContent('#vendorRanks'),/Авиатор/);
   if(process.env.OBL_PREVIEW) await team.locator('#dashboard').screenshot({path:path.join(process.env.OBL_PREVIEW,'dashboard.png')});
-  await team.click('#dashboard summary');
+  await go('home');
   const c=await setup(originC,'Наценка в норме');
   await popup.evaluate(async()=>{
     for(const letter of ['b','c']) {
@@ -625,13 +672,12 @@ async function exercise(ctx,popup) {
   await b.selectOption('select[name=price]','2');
   console.log('Mixed rates, dropdown labels, comparison and undo passed');
   await switchUser('owner');
-  await team.waitForSelector('#owner:visible');
-  await team.click('#journal summary');
+  await go('journal');
   await team.waitForSelector('#events>div');
   assert.match(await team.textContent('#events'),/Шаблон опубликован/);
   await team.fill('#searchJournal','00155');
   assert.match(await team.textContent('#events'),/Отмена записи/);
-  assert.match(await team.textContent('#events'),/Тест/);
+  assert.match(await team.textContent('#events'),/Анна/);
   assert.match(await team.textContent('#events'),/фикс. 2000р за ед./);
   await team.selectOption('#kind','save');
   assert.equal(await team.locator('#events>div').count(),2);
@@ -640,11 +686,11 @@ async function exercise(ctx,popup) {
   assert.match(await team.textContent('#events'),/Доступ выдан/);
   await team.selectOption('#kind','');
   if(process.env.OBL_PREVIEW) await team.locator('#journal').screenshot({path:path.join(process.env.OBL_PREVIEW,'journal.png')});
-  await team.click('#journal summary');
+  await go('home');
   console.log('Owner-only journal, filtering and permissions passed');
   await b.locator('select').selectOption('1');
   await until(async()=> (await text(b)).includes('Копия совпадает'));
-  await team.click('#aliases summary');
+  await go('aliases');
   await team.click('#pairs button');
   await until(async()=> (await text(b)).includes('Копия отличается'));
   await clickCloudButton(b,'Оставить');
@@ -660,6 +706,76 @@ async function exercise(ctx,popup) {
   await b.locator('button span').click();
   await until(async()=> (await store(originB)).last.value===25);
   console.log('Select2 reopens, multiple sources, shared supplier approval and revocation passed');
+  await go('owner');
+  await team.click('#invite');
+  await team.fill('#name','Алексей');
+  await team.fill('#member','moderator');
+  await team.click('#allow');
+  const alex=team.locator('#people article').filter({hasText:'Алексей'});
+  await alex.getByText('Изменить',{exact:true}).click();
+  await alex.getByText('Назначить модератором').click();
+  await alex.locator('small:text("Модератор")').waitFor();
+  await switchUser('moderator');
+  await go('owner');
+  assert(await team.locator('[data-view="dashboard"]').isHidden());
+  assert(await team.locator('[data-view="journal"]').isHidden());
+  await team.waitForSelector('#people article');
+  assert.equal(await team.locator('#people button').count(),0);
+  assert((await team.textContent('#people')).includes(manifest.version));
+  await team.click('#invite');
+  await team.fill('#name','Мария');
+  await team.fill('#member','newstaff');
+  await team.click('#allow');
+  await team.waitForSelector('#people b:text("Мария")');
+  await worker.evaluate(()=>globalThis.testVersion('newstaff','1.9.0'));
+  await team.evaluate(async version=>{
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});
+    await chrome.storage.local.set({release:{version,checked:Date.now()}});
+  },manifest.version);
+  await team.click('#refresh');
+  await team.waitForSelector('#people button.badge');
+  await team.check('#outdated');
+  assert.equal(await team.locator('#people article:visible').count(),1);
+  await team.click('#people button.badge');
+  assert.match(await team.evaluate(()=>window.copied),/Мария.*1\.9\.0.*2\.0\.0/);
+  await team.uncheck('#outdated');
+  await team.evaluate(()=>notice(''));
+  await preview(team,'moderator');
+  await go('feedback');
+  const problem=team.locator('#tickets article').filter({hasText:'Проблема'});
+  await problem.getByText('Ответить').click();
+  await problem.locator('textarea').fill('Обнови вкладку с карточкой. Если подсказка не появится, проверь выбранные поля.');
+  await problem.locator('select').selectOption('working');
+  await problem.getByText('Сохранить').click();
+  await problem.locator('.reply').waitFor();
+  await team.selectOption('#filter','working');
+  assert.equal(await team.locator('#tickets article:visible').count(),1);
+  await team.selectOption('#filter','');
+  await team.evaluate(()=>notice(''));
+  await preview(team,'inbox');
+  await switchUser('newstaff');
+  await go('feedback');
+  await team.waitForSelector('#inboxStatus:text("Обращений пока нет")');
+  assert.equal(await team.locator('#tickets article').count(),0);
+  await switchUser('employee');
+  await go('feedback');
+  await problem.locator('.reply').waitFor();
+  assert.equal(await team.locator('#tickets button').count(),0);
+  await preview(team,'feedback');
+  await switchUser('owner');
+  await go('feedback');
+  await problem.locator('.reply').waitFor();
+  await go('owner');
+  await alex.getByText('Изменить',{exact:true}).click();
+  await preview(team,'staff');
+  await alex.getByText('Снять роль модератора').click();
+  await alex.locator('small:text("Сотрудник")').waitFor();
+  await switchUser('moderator');
+  await team.waitForSelector('#myRole:text("Сотрудник")');
+  assert(await team.locator('[data-view="owner"]').isHidden());
+  await go('feedback');
+  await team.waitForSelector('#inboxStatus:text("Обращений пока нет")');
+  console.log('Moderator role, delegation, version list, feedback privacy and demotion passed');
   const future = '2.10.0';
   await popup.evaluate(version=>chrome.storage.local.set({release:{version,notes:'Проверка',checked:Date.now()}}),future);
   await until(async()=>(await text(b)).includes(future));
