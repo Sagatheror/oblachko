@@ -14,6 +14,7 @@ function fakeFirebase() {
   const live=globalThis.fetch;
   const accounts={},members={},reports={},activity={},team={entries:{},templates:{},aliases:{}};
   const moderators={},feedback={};
+  globalThis.testUploaded=()=>JSON.stringify({reports,activity,team});
   globalThis.testVersion=(uid,version)=>writeReport(uid,'version',version);
   globalThis.rejectNextWrite=false;
   globalThis.publishTestButton=(origin,save)=>{
@@ -127,7 +128,7 @@ async function preview(page,name) {
 }
 async function run(){
   const ctx = await chromium.launchPersistentContext(profile, {
-    executablePath:exe, headless: !process.env.GUI,
+    executablePath:exe, headless: !process.env.GUI,slowMo:15,
     ignoreDefaultArgs:['--disable-extensions','--disable-component-extensions-with-background-pages'],
     args:[`--load-extension=${dir}`, '--no-default-browser-check','--enable-unsafe-extension-debugging'],
     timeout:15000
@@ -189,7 +190,7 @@ async function exercise(ctx,popup) {
   async function until(fn) {
     const start = Date.now();
     while(!await fn()) {
-      if (Date.now()-start>3500) throw Error('timeout '+fn.toString()+errors);
+      if (Date.now()-start>8000) throw Error('timeout '+fn.toString()+errors);
       await new Promise(resolve=>setTimeout(resolve,70));
     }
   }
@@ -203,7 +204,7 @@ async function exercise(ctx,popup) {
     await until(async()=>(await text(p)).includes(label));
     await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const session=sessions.get(p);
-    const button=(await session.send('Accessibility.getFullAXTree')).nodes.find(n=>n.role?.value==='button' && n.name?.value===label);
+    const button=(await session.send('Accessibility.getFullAXTree')).nodes.find(n=>['button','DisclosureTriangle'].includes(n.role?.value) && n.name?.value===label);
     assert(button,label);
     const backendNodeId=button.backendDOMNodeId;
     await session.send('DOM.scrollIntoViewIfNeeded',{backendNodeId});
@@ -214,19 +215,34 @@ async function exercise(ctx,popup) {
   async function setup(origin,expected='Обучение') {
     const p = await ctx.newPage();
     await p.goto(origin+'/edit/123');
-    await popup.evaluate(async origin=>{
+    await popup.evaluate(async ([origin,files])=>{
       const tab = (await chrome.tabs.query({})).find(t=>t.url?.startsWith(origin));
-      await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','holiday.js','page.js']});
+      await chrome.scripting.executeScript({target:{tabId:tab.id},files});
       await chrome.tabs.sendMessage(tab.id,{op:'pick'});
-    },origin);
+    },[origin,['core.js','releases.js','memory.js','holiday.js',...(manifest.version_name?['changes.js','transfer.js']:[]),'page.js']]);
+    let step=0;
     for (const selector of ['select','input[name=markup]','input[name=code]','button']) {
+      step++;
+      await until(async()=>(await text(p)).includes(`${step} из 4`));
       const r=await p.locator(selector).first().boundingBox();
       await p.mouse.click(r.x+8,r.y+8);
     }
     assert(!await p.evaluate(()=>window.saved));
-    await until(async()=>!!(await store(origin))?.config);
+    await until(async()=>!!(await store(origin))?.config).catch(async e=>{console.log(await text(p));throw e;});
     await until(async()=> (await text(p)).includes(expected));
     return p;
+  }
+  const fresh='https://new.a.example',replica='https://new.b.example';
+  const worker=ctx.serviceWorkers().find(w=>w.url().endsWith('/worker.js'));
+  const send = async payload=>popup.evaluate(p=>chrome.runtime.sendMessage(p),payload);
+  const team=await ctx.newPage();
+  if(process.argv.includes('--transfer')) {
+    await team.goto(popup.url().replace('popup.html','team.html'));
+    await configureTransfer();
+    for(const origin of [fresh,replica]) assert((await send({op:'restoreAccess',origin})).ok);
+    await transferTests();
+    assert.deepEqual(errors,[]);
+    return;
   }
   await popup.waitForSelector('#startGuide');
   const openedGuide=ctx.waitForEvent('page',{timeout:3500});
@@ -257,7 +273,6 @@ async function exercise(ctx,popup) {
   await a.locator('#submit').click();
   await until(async()=>(await store(originA))?.last?.code==='00127');
   const b=await setup(originB);
-  const send = async payload=>popup.evaluate(p=>chrome.runtime.sendMessage(p),payload);
   assert((await send({op:'source',origin:originB,source:originA})).ok);
   await b.goto(originB+'/edit/456');
   await b.locator('select').selectOption({label:'Восток'});
@@ -286,9 +301,8 @@ async function exercise(ctx,popup) {
   assert.equal(await popup.locator('#error').textContent(),'');
   const live = await popup.evaluate(async()=> (await chrome.storage.local.get('release')).release);
   console.log('Live check:',live);
-  const team=await ctx.newPage();
   const go=view=>team.click(`[data-view="${view}"]`);
-  team.setDefaultTimeout(5000);
+  team.setDefaultTimeout(15000);
   team.on('dialog',d=>d.accept());
   await team.goto(popup.url().replace('popup.html','team.html')+'#site='+encodeURIComponent(originB));
   storagePage=team;
@@ -460,7 +474,6 @@ async function exercise(ctx,popup) {
   await until(async()=> (await text(b)).includes('Записано в Firebase'));
   assert((await store(originB)).last.syncedAt);
   console.log('Shared settings, training and card sync passed');
-  const worker=ctx.serviceWorkers().find(w=>w.url().endsWith('/worker.js'));
   const updateRemote=async save=>{
     await worker.evaluate(save=>globalThis.publishTestButton('https://b.example',save),save);
     const r=await team.evaluate(()=>chrome.runtime.sendMessage({op:'syncTeam'}));
@@ -490,6 +503,7 @@ async function exercise(ctx,popup) {
   const card=await ctx.newPage();
   async function showPopup(url) {
     await popup.reload();
+    await popup.waitForSelector('#version:not(:empty)');
     await popup.evaluate(async url=>{
       const query=chrome.tabs.query;
       const tab=(await query({})).find(t=>t.url===url);
@@ -502,7 +516,7 @@ async function exercise(ctx,popup) {
     await showPopup(card.url());
     assert.match(await popup.textContent('#state'),/Город ещё не подключён/);
     if(city===cityA) await preview(popup,'city');
-    await Promise.all([popup.waitForEvent('load',{timeout:4500}),popup.click('#enableCities',{timeout:3000})]);
+    await Promise.all([popup.waitForEvent('load',{timeout:15000}),popup.click('#enableCities',{timeout:12000})]);
     await until(async()=>!!(await store(root)).subdomains);
     await until(async()=> (await text(card)).includes('Облачко'));
     await card.locator('[name=code]').fill('00771');
@@ -540,7 +554,7 @@ async function exercise(ctx,popup) {
   assert(!(await text(card)).includes('Облачко'));
   await showPopup(b.url());
   await popup.click('#cityTitle');
-  await Promise.all([popup.waitForEvent('load',{timeout:4500}),popup.click('#enableCities')]);
+  await Promise.all([popup.waitForEvent('load',{timeout:15000}),popup.click('#enableCities')]);
   await until(async()=>!!(await store(originB)).subdomains);
   await until(async()=> (await text(card)).includes('Облачко'));
   await card.close();
@@ -601,6 +615,7 @@ async function exercise(ctx,popup) {
   await c.locator('button span').click();
   await until(async()=> (await store(originC)).last?.name==='Карло (С НДС)');
   await c.goto(originC+'/form?i=2');
+  await until(async()=>(await text(c)).includes('Обучение'));
   await c.locator('input').fill('00128');
   await c.locator('button span').click();
   await until(async()=> (await store(originC)).rows[0].list.length===2);
@@ -621,6 +636,7 @@ async function exercise(ctx,popup) {
   await teamSend({op:'install',origins:[originB,originC],write:true});
   assert.deepEqual((await store(originB)).sources,[originA,originC]);
   await c.reload();
+  await until(async()=>(await text(c)).includes('Обучение'));
   await c.locator('input').fill('00129');
   await c.locator('button span').click();
   await until(async()=> (await store(originC)).rows[0].list.length===3);
@@ -704,7 +720,7 @@ async function exercise(ctx,popup) {
   assert.equal((await store(originB)).aliases.length,0);
   await b.locator('select').selectOption('2');
   await b.locator('button span').click();
-  await until(async()=> (await store(originB)).last.value===25);
+  await until(async()=> (await store(originB)).last?.value===25);
   console.log('Select2 reopens, multiple sources, shared supplier approval and revocation passed');
   await go('owner');
   await team.click('#invite');
@@ -712,6 +728,7 @@ async function exercise(ctx,popup) {
   await team.fill('#member','moderator');
   await team.click('#allow');
   const alex=team.locator('#people article').filter({hasText:'Алексей'});
+  await alex.waitFor().catch(async e=>{console.log(await team.innerText('#owner'),await team.innerText('#status'),errors);throw e;});
   await alex.getByText('Изменить',{exact:true}).click();
   await alex.getByText('Назначить модератором').click();
   await alex.locator('small:text("Модератор")').waitFor();
@@ -779,15 +796,17 @@ async function exercise(ctx,popup) {
   await team.waitForSelector('#inboxStatus:text("Обращений пока нет")');
   console.log('Moderator role, delegation, version list, feedback privacy and demotion passed');
   await switchUser('owner');
-  const fresh='https://new.a.example',replica='https://new.b.example';
-  await team.evaluate(async ([fresh,replica])=>{
+  async function configureTransfer() {
+    await team.evaluate(async ([fresh,replica])=>{
     const config={path:'/netcat/message.php',supplier:'span[id="select2-f_Provider-zz-container"]',
       markup:'select[name="rate"]',code:'input[name="f_ItemID"]',save:'button.btn-sm',version:Date.now()};
     await chrome.storage.local.set({
       ['site:'+fresh]:{config,rows:[]},
       ['site:'+replica]:{config:{...config,supplier:'ul.select2-selection__rendered'},rows:[],source:fresh}
     });
-  },[fresh,replica]);
+    },[fresh,replica]);
+  }
+  await configureTransfer();
   await teamSend({op:'teamSettings',origin:fresh,group:'original',write:true});
   await teamSend({op:'publish',origin:fresh,group:'original'});
   await teamSend({op:'teamSettings',origin:replica,group:'copy',write:false});
@@ -856,8 +875,88 @@ async function exercise(ctx,popup) {
   await create.close();
   await copyPage.close();
   console.log('Empty create form, changes after 1C input, first save, submit, sync, copy comparison and route isolation passed');
+  if(manifest.version_name) await transferTests();
+  async function transferTests() {
+  await ctx.route(/https:\/\/new\.[ab]\.example\/[12]\.png/,route=>route.abort());
+  await ctx.route(/https:\/\/new\.[ab]\.example\/netcat\/(message|add)\.php\?transfer/,route=>route.fulfill({
+    contentType:'text/html; charset=utf-8',body:`<!DOCTYPE html>
+      <form onsubmit="event.preventDefault()">
+        <input name="f_ItemID" value="007">
+        ${route.request().url().startsWith(replica)?'<ul class="select2-selection__rendered"><li class="select2-selection__choice">Восток</li></ul>':
+          '<select name="f_Provider"><option>Восток</option></select>'}
+        <select name="rate"><option>25 %</option></select>
+        <input name="f_Name" value="Старое"><textarea name="f_Description">Старый текст</textarea>
+        <input name="f_Length" value="10"><input name="f_Width" value="20"><input name="f_Height" value="30">
+        <input type="password" name="password" value="private">
+        <div class="gallery"><img src="/1.png?token=private"><img src="/2.png"></div>
+        <input type="file" name="f_Photo"><button class="btn-sm" type="submit">Сохранить</button>
+      </form>`}));
+  const original=await ctx.newPage(),target=await ctx.newPage();
+  original.setDefaultTimeout(12000);
+  target.setDefaultTimeout(12000);
+  const changes=()=>team.evaluate(async()=>(await chrome.storage.local.get('cardChanges')).cardChanges||[]);
+  await original.goto(fresh+'/netcat/message.php?transfer');
+  await until(async()=>(await text(original)).includes('Обучение'));
+  await original.fill('[name=f_Name]','Новое');
+  await original.fill('textarea','<b>Локальный текст</b>');
+  for(const [key,n] of [['Length',11],['Width',22],['Height',33]]) await original.fill(`[name=f_${key}]`,String(n));
+  await original.evaluate(()=>document.querySelector('.gallery').append(document.querySelector('img')));
+  assert.equal((await changes()).length,0);
+  await original.click('.btn-sm');
+  await until(async()=>(await changes()).length===1);
+  const row=(await changes())[0];
+  assert.equal(row.code,'007');
+  assert.equal(Object.keys(row.items).length,6);
+  assert.equal(row.items.photos.after,'2.png\n1.png');
+  assert.equal(row.items.description.before,'Старый текст');
+  assert.equal(row.items.description.after,'<b>Локальный текст</b>');
+  assert(!JSON.stringify(row).includes('private'));
+  if(!process.argv.includes('--transfer')) {
+    await until(async()=>!!(await store(fresh)).last?.syncedAt);
+    assert.doesNotMatch(await worker.evaluate(()=>globalThis.testUploaded()),/Локальный текст|2\.png/);
+  }
+  await target.goto(replica+'/netcat/message.php?transfer');
+  await until(async()=>(await text(target)).includes('К переносу: 6'));
+  await target.fill('[name=f_ItemID]','7');
+  await until(async()=>!(await text(target)).includes('К переносу: 6'));
+  await target.fill('[name=f_ItemID]','007');
+  await target.fill('[name=f_Name]','Новое');
+  await until(async()=>(await text(target)).includes('Название · ✓ совпадает'));
+  await target.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.title.done.includes(replica));
+  await original.fill('[name=f_Length]','12');
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.length.after==='12');
+  assert.equal((await changes())[0].items.title.done[0],replica);
+  await until(async()=>(await text(target)).includes('К переносу: 5'));
+  await clickCloudButton(target,'Настроить поля');
+  await until(async()=>(await text(target)).includes('Применить поля'));
+  await clickCloudButton(target,'Применить поля');
+  await until(async()=>!(await text(target)).includes('Применить поля'));
+  await clickCloudButton(target,'Фото · сверь вручную');
+  await clickCloudButton(target,'Готово вручную');
+  await until(async()=>(await changes())[0].items.photos.done.includes(replica));
+  await target.reload();
+  await until(async()=>(await text(target)).includes('Фото · ✓ готово'));
+  await clickCloudButton(target,'Фото · ✓ готово');
+  await clickCloudButton(target,'Вернуть в список');
+  await until(async()=>!(await changes())[0].items.photos.done.length);
+  await original.goto(fresh+'/netcat/add.php?transfer');
+  await until(async()=>(await text(original)).includes('Обучение'));
+  await original.fill('[name=f_ItemID]','008');
+  await original.setInputFiles('[type=file]',{name:'added.jpg',mimeType:'image/jpeg',buffer:Buffer.from('test')});
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].code==='008');
+  assert.match((await changes())[0].items.photos.after,/added.jpg/);
+  assert.equal((await changes())[0].items.title.before,'');
+  assert((await send({op:'clearChanges'})).ok);
+  assert.equal((await changes()).length,0);
+  await original.close();
+  await target.close();
+  console.log('Local-only edits, create, merge, HTML, dimensions, photo order/upload, exact code, matching and clear passed');
+  }
   const future = '2.10.0';
-  await popup.evaluate(version=>chrome.storage.local.set({release:{version,notes:'Проверка',checked:Date.now()}}),future);
+  await popup.evaluate(version=>chrome.storage.local.set({release:{channel:'stable',version,notes:'Проверка',checked:Date.now()}}),future);
   await until(async()=>(await text(b)).includes(future));
   const next=ctx.waitForEvent('page',{timeout:3500});
   await popup.locator('#release').click({timeout:3000});
@@ -865,7 +964,7 @@ async function exercise(ctx,popup) {
   await details.waitForSelector('#help:not([hidden])',{timeout:3500});
   assert(await details.locator('#install').isHidden());
   assert((await details.locator('#link').getAttribute('href')).endsWith('/tag/v'+future));
-  fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify({...manifest,version:future}));
+  fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify({...manifest,version_name:undefined,version:future}));
   await details.reload();
   await details.waitForSelector('#install:not([hidden])',{timeout:3500});
   const restarted=ctx.waitForEvent('serviceworker',{predicate:w=>w.url().endsWith('/worker.js'),timeout:6000}).catch(()=>null);

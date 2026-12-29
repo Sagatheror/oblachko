@@ -122,6 +122,17 @@
     button:hover{filter:brightness(.93)}
     .row{margin-top:13px}
     .primary{background:#12675f;color:white;flex:1}
+    .transfer{margin-top:14px;padding-top:12px;border-top:1px solid #d5e7e8}
+    .transfer>b{color:#12675f}
+    .transfer .note{margin:6px 0}
+    .change{background:#eff7f6;margin:6px 0;border-radius:11px;padding:8px 10px}
+    .change summary{cursor:pointer;font-weight:600;color:#145850}
+    .change .old,.change .new{white-space:pre-wrap;max-height:140px;overflow:auto;margin-top:8px;user-select:text;font-size:13px}
+    .change .old{color:#587082}
+    .actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+    .actions button{background:white;padding:7px}
+    .mapping{display:grid;grid-template-columns:90px 1fr;align-items:center;margin:8px 0}
+    .mapping select{min-width:0;padding:6px;border:1px solid #bdd5d4;border-radius:8px;background:#fff;color:#152f43}
     .icon{font-size:17px;width:30px;padding:3px;background:#eff4f6;color:#415866}
     .cloud{display:block;position:relative;width:100%;padding:0;aspect-ratio:10/7;border-radius:46%;background:transparent;cursor:grab;touch-action:none}
     .cloud:hover{filter:none}
@@ -212,6 +223,12 @@
   let data, originals=[], choice, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release, team;
   let connection='',activity=Date.now(),ackUntil=0,brokenSince=0,positioned=false,celebration;
   let observation;
+  const transfer=demo?null:globalThis.createTransfer?.({node,button,safe,refresh:()=>update(true)});
+  function inspectChanges(state) {
+    try {return transfer?.inspect(state,data);}
+    catch {return undefined;} // An unsupported editor must not interrupt a markup check.
+  }
+  card.addEventListener('toggle',()=>requestAnimationFrame(clamp),true);
   function rememberPosition() {
     if(demo || !data?.config) return;
     const r=host.getBoundingClientRect();
@@ -592,18 +609,24 @@
     const {name, value, stat, diff, code} = state;
     const mismatch = diff?.supplier || diff?.markup;
     const isCopy=!!M.sources(data).length || data.team?.group==='copy';
+    const changes=inspectChanges(state);
+    const pending=changes?.active.map(e=>e.id+e.field).join();
     const status=M.status(state,isCopy,error);
+    if(pending && status.mood!=='warn') {
+      status.badge='↗ '+changes.active.length;
+      status.title+=' · Проверь изменения';
+    }
     const offline=!demo && (!navigator.onLine?'Нет сети. Работаю с локальными данными.':connection);
     if(offline && status.mood!=='warn') Object.assign(status,{mood:'offline',badge:'…',title:'Нет связи · '+status.title});
     cloud.classList.toggle('sleep',status.mood==='ok' && Date.now()-activity>90000);
-    const pair = JSON.stringify([M.key(name),value,code,diff,M.sources(data),originals.length,stat.warn]);
+    const pair = JSON.stringify([M.key(name),value,code,diff,M.sources(data),originals.length,stat.warn,pending]);
     activePair=pair;
     if (dismissed !== pair) dismissed = null;
     const warn = status.mood==='warn';
     const expanded=opened || !!error || (!pip && dismissed!==pair &&
-      !!(stat.warn || mismatch || (isCopy && !M.codeId(code))));
+      !!(stat.warn || mismatch || pending || (isCopy && !M.codeId(code))));
     const signature = JSON.stringify([pair,!!state.raw,stat,expanded,warn,error,!!pip,release?.version,offline,ackUntil>Date.now(),
-      state.sharedStats,state.sharedCard,data.team,data.outbox?.length]);
+      state.sharedStats,state.sharedCard,data.team,data.outbox?.length,changes?.key]);
     if (!force && previous === signature && host.isConnected) return;
     previous = signature;
     show();
@@ -616,6 +639,7 @@
       header(box,title);
       if(offline) node('div',box,offline,'note');
       values(box,state);
+      if(changes) transfer.render(box,changes);
     }
     if(!expanded) return;
     if (warn) card.classList.add('warn');
@@ -635,6 +659,7 @@
       if(canAccept(state)) button(row,'Оставить',e=>{if(e.isTrusted) supplierDecision(state);},'primary');
       else button(row,'Скрыть',minimize);
     }
+    if(changes) transfer.render(card,changes);
     if (release) {
       button(node('div',card,null,'row'),release.restore?'Вернуться на стабильную':`Обновить до ${release.label} →`,e=>{
         if (e.isTrusted) chrome.runtime.sendMessage({op:'showRelease'});
@@ -739,13 +764,16 @@
     const check=checkResult(state);
     observation=null;
     ackUntil=0;
-    chrome.runtime.sendMessage({op:'record',version:data.config.version,name,value,code,check}).then(r => {
+    const change=transfer?.save(inspectChanges(state));
+    chrome.runtime.sendMessage({op:'record',version:data.config.version,name,value,code,check,transfer:change}).then(r => {
       if (r?.error) throw Error(r.error);
+      if(r?.value?.warning) {error=r.value.warning;update();}
     }).catch(e => {error = 'Запись не добавлена. ' + e.message;update();});
   }
   function start() {
     const face=shape.querySelector('.face');
     const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+    if(transfer && document.readyState==='loading') document.addEventListener('DOMContentLoaded',()=>update(),{once:true});
     let frame=0,px,py;
     function wake() {
       activity=Date.now();
@@ -849,6 +877,7 @@
       if (rev !== revision) return;
       storeKey='site:'+TeamMemory.siteOrigin(location.origin,all);
       const local=all[storeKey];
+      transfer?.load(all,storeKey.slice(5));
       data = local;
       connection=local?.team?.group && all.teamStatus?.error || '';
       team = local?.config && globalThis.TeamMemory && TeamMemory.groupOf(local) ? TeamMemory.view(all) : null;
@@ -863,7 +892,7 @@
     chrome.storage.local.get('release').then(({release})=>setRelease(release));
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area==='local' && changes.release) setRelease(changes.release.newValue);
-      if (area === 'local' && (changes.teamStatus || changes.templates || changes.sharedAliases || changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
+      if (area === 'local' && (changes.cardChanges || changes['changeFields:'+storeKey.slice(5)] || changes.teamStatus || changes.templates || changes.sharedAliases || changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
     });
     refresh().then(start);
   }

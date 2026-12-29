@@ -108,6 +108,15 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg>
     <span><span id="teamTitle">Общая память</span><small id="teamHint">Вход, сайты команды и режим записи</small></span>
   </button>
+  <details id="transfers">
+    <summary><span>Память изменений · Бета<small id="transferHint"></small></span></summary>
+    <div class="inside">
+      <p>Открой облачко на карточке → «Настроить поля». Сохрани оригинал и открой копию с тем же кодом 1С. При сохранении учитывается отправка формы, даже если сайт отклонил изменения.</p>
+      <p>Только в этом профиле: до 100 карточек, 1,5 МБ. Хранятся значения полей и сведения о фото. Сами снимки не сохраняются. Очистка истории наценок и выход из аккаунта этот список не меняют.</p>
+      <div id="changeList"></div>
+      <button class="action danger" id="clearChanges" hidden>Очистить память изменений</button>
+    </div>
+  </details>
   <details id="settings" hidden>
     <summary>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
@@ -143,6 +152,7 @@
 <script src="core.js"></script>
 <script src="releases.js"></script>
 <script src="memory.js"></script>
+<script src="changes.js"></script>
 <script src="holiday.js"></script>
 <script src="popup.js"></script>
 </html>

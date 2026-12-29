@@ -1,4 +1,4 @@
-importScripts('core.js','releases.js','memory.js','connection.js','sync.js');
+importScripts('core.js','releases.js','memory.js','connection.js','sync.js','changes.js');
 
 const current = chrome.runtime.getManifest().version;
 const updatesPage = chrome.runtime.getURL('updates.html');
@@ -70,7 +70,7 @@ async function schedule() {
   await badge(release);
   if (!release || Date.now()-release.checked > 3600000 || release.local!==current) await check();
 }
-const scriptsJS = ['core.js','releases.js','memory.js','holiday.js','page.js'];
+const scriptsJS = ['core.js','releases.js','memory.js','holiday.js','changes.js','transfer.js','page.js'];
 async function ensureSite(match,exclude) {
   const scripts = await chrome.scripting.getRegisteredContentScripts();
   const entry = scripts.find(s=>s.matches.includes(match));
@@ -158,6 +158,7 @@ async function handle(m, sender) {
     if (Releases.offer(release,current)) await chrome.tabs.create({url:updatesPage});
     return;
   }
+  if(popup && m.op==='clearChanges') return chrome.storage.local.remove('cardChanges');
   const actual = popup ? m.origin : URL.canParse(sender.url) ? new URL(sender.url).origin : '';
   if (!TeamMemory.validOrigin(actual) || (!popup && sender.frameId !== 0)) throw Error('Открой рабочий сайт.');
   const store = chrome.storage.local;
@@ -167,6 +168,20 @@ async function handle(m, sender) {
   const origin=popup?actual:TeamMemory.siteOrigin(actual,sites);
   const id = 'site:' + origin;
   const data = sites[id] || {rows: []};
+  if(!popup && data.config && m.op==='mapChanges') {
+    if(m.version!==data.config.version) throw Error('Настройки изменились. Обнови вкладку.');
+    const mapping={};
+    for(const field of CardChanges.fields) {
+      const key=m.mapping[field];
+      if(typeof key==='string' && key.length<=150) mapping[field]=key;
+    }
+    return store.set({['changeFields:'+origin]:mapping});
+  }
+  if(!popup && data.config && m.op==='markChange' && CardChanges.copy(data)) {
+    const {cardChanges=[]}=await store.get('cardChanges');
+    CardChanges.mark(cardChanges,origin,data,m.code,[m]);
+    return store.set({cardChanges});
+  }
   if(popup && m.op==='cities') return cities(origin,data,m.enable===true);
   if(popup && m.op==='restoreAccess' && data.config) {
     const pattern=TeamMemory.match(origin);
@@ -189,7 +204,7 @@ async function handle(m, sender) {
     const last = data.last;
     if (last && last.tab === sender.tab.id && Date.now() - last.at < 850 &&
         last.id === MarkupMemory.key(m.name) && last.value === m.value &&
-        last.code === (m.code || undefined)) return;
+        last.code === (m.code || undefined)) return rememberChanges(m,origin,data);
     MarkupMemory.record(data, m.name, m.value, m.code);
     data.last.tab = sender.tab.id;
     if(data.team?.write && data.team.uid) {
@@ -266,4 +281,21 @@ async function handle(m, sender) {
   } else throw Error('Открой настроенную страницу.');
   await store.set({[id]:data});
   if(data.outbox?.length) syncTeam(false);
+  return rememberChanges(m,origin,data);
+}
+async function rememberChanges(m,origin,data) {
+  const store=chrome.storage.local;
+  if(m.op==='record' && m.transfer && MarkupMemory.codeId(m.code)) {
+    try {
+      const {cardChanges=[]}=await store.get('cardChanges');
+      if(CardChanges.copy(data)) {
+        if(!m.transfer.marks?.length) return;
+        CardChanges.mark(cardChanges,origin,data,m.code,m.transfer.marks);
+        await store.set({cardChanges});
+      } else {
+        const next=CardChanges.merge(cardChanges,origin,m.code,m.transfer.delta);
+        if(next!==cardChanges) await store.set({cardChanges:next});
+      }
+    } catch {return {warning:'Наценка записана. Не удалось сохранить изменения полей. Проверь свободное место в профиле.'};}
+  }
 }

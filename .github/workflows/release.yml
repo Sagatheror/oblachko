@@ -35,6 +35,7 @@ jobs:
           fi
           node core.test.cjs
           node updates.test.cjs
+          node changes.test.cjs
           node team.test.cjs
           for file in extension/*.js; do node --check "$file"; done
       - name: Package extension and test Windows installer

@@ -131,9 +131,32 @@ function history(all,origin,data,group) {
     $('rows').append(line);
   }
 }
+function transfers(all) {
+  const list=all.cardChanges||[];
+  $('transferHint').textContent=list.length?`Карточек в этом профиле: ${list.length}`:'Название, описание, габариты и фото';
+  $('changeList').replaceChildren();
+  for(const row of list) {
+    const line=document.createElement('p'),title=document.createElement('b');
+    title.textContent=`${host(row.origin)} · 1С ${row.code}`;
+    line.append(title,document.createElement('br'),Object.keys(row.items).map(k=>CardChanges.labels[k]).join(', '));
+    for(const [key,data] of Object.entries(all)) {
+      if(!key.startsWith('site:') || !data.config || !CardChanges.matching([row],data,key.slice(5),row.code).length) continue;
+      const count=Object.values(row.items).filter(item=>!CardChanges.done(item,key.slice(5))).length;
+      const status=document.createElement('small');
+      status.textContent=host(key.slice(5))+(count?' · осталось: '+count:' · ✓ готово');
+      line.append(status);
+    }
+    $('changeList').append(line);
+  }
+  $('clearChanges').hidden=!list.length;
+  action('clearChanges',()=>{
+    if(confirm('Удалить все изменения карточек и отметки переноса в этом профиле? Наценки и настройки сохранятся.')) return send('clearChanges');
+  });
+}
 async function init() {
   const [[tab],all]=await Promise.all([chrome.tabs.query({active:true,currentWindow:true}),chrome.storage.local.get(null)]);
   version(all.release);
+  transfers(all);
   const beginner=!all.guideDone && !Object.keys(all).some(k=>k.startsWith('site:') && all[k]?.config);
   $('welcome').hidden=!beginner;
   $('demo').hidden=beginner;
@@ -205,7 +228,7 @@ async function init() {
     const permission=origin!==actual?pattern:match;
     if(!await chrome.permissions.request({origins:[permission]})) throw Error('Нет доступа к сайту.');
     if(data?.config && !enabled) return send(origin===actual?'restoreAccess':'cities',origin,{enable:true});
-    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','holiday.js','page.js']});
+    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','holiday.js','changes.js','transfer.js','page.js']});
     await chrome.tabs.sendMessage(tab.id,{op:'pick',origin});
     window.close();
   });
