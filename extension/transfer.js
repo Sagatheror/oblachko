@@ -10,7 +10,23 @@
   const textFields=Object.keys(aliases);
   const images=/photo|foto|image|picture|gallery|kartink|фото|изображ|галере/i;
   const simple=s=>s.replace(/^f_/i,'').replace(/[\s_-]/g,'').replace(/(?:мм|см|mm|cm)$/i,'');
-  const label=el=>el.labels?.[0]?.innerText?.trim().split('\n')[0].slice(0,55) || el.getAttribute('aria-label') || el.placeholder || '';
+  // Reading input.labels[0] for every input repeatedly walks the document in
+  // Chromium. Index explicit labels once and handle wrapping labels locally.
+  const captions=new WeakMap();
+  const label=el=>captions.get(el) || el.getAttribute('aria-label') || el.placeholder || '';
+  const controlSelector='input,textarea,select,[contenteditable=true]';
+  const layoutSelector=controlSelector+',label';
+  function indexLabels(form) {
+    const byId=new Map();
+    for(const el of form.ownerDocument.querySelectorAll('label[for]')) {
+      if(el.htmlFor && !byId.has(el.htmlFor)) byId.set(el.htmlFor,el);
+    }
+    return el=>{
+      const source=byId.get(el.id) || el.closest('label:not([for])');
+      const caption=source?.innerText?.trim().split('\n')[0].slice(0,55) || '';
+      captions.set(el,caption);
+    };
+  }
   function titleIndex(text) {
     return /^(?:name|title|itemname|itemtitle|productname|producttitle|(?:nazvanie|naimenovanie)(?:tovara)?|(?:название|наименование)(?:товара)?)(?:part|часть)?([0-3]?)$/i
       .exec(simple(text).replace(/[\[\]:*(),.№]/g,''))?.[1];
@@ -31,10 +47,13 @@
   }
   function controls(form,safe,config) {
     const choices=new Map(), auto={};
-    for(const el of form.querySelectorAll('input,textarea,select,[contenteditable=true]')) {
+    const index=indexLabels(form);
+    for(const el of form.querySelectorAll(controlSelector)) {
+      if(el.type==='file' || el.type==='checkbox') index(el);
       if(!safe(el) || el.disabled || el.readOnly || [config.code,config.markup,config.supplier].some(s=>el.matches(s))) continue;
       const key=el.name?'name:'+el.name:el.id?'id:'+el.id:'';
       if(!key || key.length>150 || /login|mail|phone|телефон|адрес|address|auth|user|парол/i.test(key)) continue;
+      index(el);
       choices.set(key,choices.has(key)?null:el);
     }
     for(const [key,el] of choices) if(!el) choices.delete(key);
@@ -97,8 +116,36 @@
     return {available,value:active?parts.join('\n'):undefined};
   }
   globalThis.createTransfer=({node,button,safe,refresh,focusControl})=>{
-    let initial,settings=false,notice='',cache,revision=0;
+    let initial,settings=false,notice='',cache,revision=0,bindings;
     const expanded=new Set();
+    function invalidate(records) {
+      if(!bindings) return;
+      for(const r of records) {
+        const target=r.target.nodeType===1?r.target:r.target.parentElement;
+        if(target?.closest('label') ||
+          (r.type==='attributes' && (r.attributeName==='contenteditable' || target?.matches(controlSelector))) ||
+          (r.type==='childList' && [...r.addedNodes,...r.removedNodes].some(n=>
+            n.nodeType===1 && (n.matches(layoutSelector) || n.querySelector(layoutSelector))))) {
+          bindings=null;
+          break;
+        }
+      }
+    }
+    const observer=new MutationObserver(invalidate);
+    function reset() {
+      observer.disconnect();
+      initial=bindings=null;
+      expanded.clear();
+    }
+    function resolve(form,config) {
+      // Include synchronous form replacements made immediately before submit.
+      invalidate(observer.takeRecords());
+      if(!bindings) {
+        bindings=controls(form,safe,config);
+        revision++;
+      }
+      return bindings;
+    }
     function load(all,site) {
       const list=all.cardChanges||[],mapping=all['changeFields:'+site]||{};
       const signature=JSON.stringify([site,mapping,list.map(row=>[row.id,Object.values(row.items).map(item=>item.done)])]);
@@ -111,14 +158,18 @@
       const copy=C.copy(data);
       const context=JSON.stringify([site,location.pathname,location.search,copy,data.config.version,mapping]);
       if(initial?.form!==form || initial.context!==context) {
+        reset();
+        observer.observe(form,{childList:true,subtree:true,characterData:true,attributes:true,
+          attributeFilter:['id','name','type','disabled','readonly','autocomplete','aria-label','placeholder','contenteditable','for','data-testid','title','class']});
         initial={form,context,values:{},code};
         settings=false;
         notice='';
-        expanded.clear();
       }
-      const {choices,auto}=controls(form,safe,data.config);
+      const {choices,auto}=resolve(form,data.config);
       const title=titleOf({choices,auto},mapping);
-      const photo=photos(form,mapping.photos);
+      // Photos are confirmed manually on copies; only the mapping UI needs
+      // their controls. On originals keep taking a live snapshot, including on save.
+      const photo=copy && !settings?{available:[]}:photos(form,mapping.photos);
       const values={},tooLong=[];
       for(const field of C.fields) {
         const key=mapping[field]??auto[field];
@@ -141,8 +192,9 @@
       const active=copy?entries.filter(e=>!e.done):[];
       const pending=active.filter(e=>!e.match);
       const titles=pending.filter(e=>e.field==='title');
+      const compact=copy && entries.length>0 && !pending.length && !notice && !title.warning && !tooLong.length;
       const key=JSON.stringify([revision,settings,notice,title.warning,title.parts,Object.keys(values),tooLong,entries.map(e=>e.match)]);
-      return {site,copy,choices,auto,photo,title,values,tooLong,entries,rows,pending,active,titles,key,
+      return {site,copy,choices,auto,photo,title,values,tooLong,entries,rows,pending,active,titles,key,compact,settings,
         mapping,version:data.config.version,code,creating:state.creating};
     }
     function save(info) {
@@ -305,10 +357,26 @@
         'При сохранении сравню: '+(Object.keys(info.values).map(k=>C.labels[k]).join(', ')||'поля не найдены'),'note');
       if(notice) node('div',box,notice,'note');
       if(info.title.warning) node('div',box,info.title.warning,'note');
-      else if(!settings && !info.titles.length && 'title' in info.values) node('div',box,'Название: '+(info.values.title||'пусто'),'note');
+      else if(!settings && !info.pending.length && 'title' in info.values) node('div',box,'Название: '+(info.values.title||'пусто'),'note');
       if(info.tooLong.length) node('div',box,'Пропущено: большой текст или встроенное фото · '+info.tooLong.map(k=>C.labels[k]).join(', '),'note');
+      const checked=info.pending.length?info.entries.filter(e=>e.done || e.match):[];
+      const visible=info.entries.filter(e=>!info.titles.includes(e) && !checked.includes(e));
+      renderRows(box,info,visible);
+      if(checked.length) {
+        const more=node('details',box,null,'moreChecks');
+        node('summary',more,'Совпадают или отмечены · '+checked.length);
+        more.ontoggle=()=>{
+          if(more.open && more.isConnected && more.childElementCount===1) renderRows(more,info,checked);
+        };
+      }
+      if(info.copy && info.active.length) node('div',box,'Совпадения отмечу при сохранении. «Готово вручную» оставит свой вариант.','note');
+      button(box,settings?'Закрыть настройку':'Настроить поля',()=>{settings=!settings;refresh();});
+      if(settings) configure(box,info);
+      node('div',box,'Только в этом профиле · без отправки в Firebase','note');
+    }
+    function renderRows(box,info,list) {
       for(const row of info.rows) {
-        const entries=info.entries.filter(e=>e.id===row.id && !info.titles.includes(e));
+        const entries=list.filter(e=>e.id===row.id);
         if(!entries.length) continue;
         node('div',box,new URL(row.origin).host+' · '+new Date(row.at).toLocaleString('ru'),'note');
         for(const {field,item,done,match,id} of entries) {
@@ -340,11 +408,7 @@
           });
         }
       }
-      if(info.copy && info.active.length) node('div',box,'Совпадения отмечу при сохранении. «Готово вручную» оставит свой вариант.','note');
-      button(box,settings?'Закрыть настройку':'Настроить поля',()=>{settings=!settings;refresh();});
-      if(settings) configure(box,info);
-      node('div',box,'Только в этом профиле · без отправки в Firebase','note');
     }
-    return {load,inspect,save,render,renderTitles};
+    return {load,inspect,save,render,renderTitles,reset};
   };
 })();

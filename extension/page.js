@@ -148,6 +148,13 @@
     .titleMore,.supplierInfo{margin-top:10px;font-size:13px;color:#365568}
     .titleMore summary,.supplierInfo>summary{cursor:pointer;font-weight:600}
     .titleAlert .manual{margin-top:6px;background:none;color:#526b7a;padding:5px 0}
+    .card.complete{background:linear-gradient(145deg,#edfaf4,#fff 165px);border-color:#bedfd2}
+    .complete .heading{color:#106650;font-size:15px}
+    .complete .heading:before{content:'✓';display:inline-block;margin-right:6px;color:#087a57;font-size:17px}
+    .saveHint{margin-top:7px;color:#26465a}
+    .moreChecks{margin:10px 0 0}
+    .moreChecks>summary{cursor:pointer;color:#436375;font-size:13px;font-weight:600}
+    .moreChecks[open]>summary{padding-bottom:8px;border-bottom:1px solid #d5e7e8}
     .mapping{display:grid;grid-template-columns:90px 1fr;align-items:center;margin:8px 0}
     .mapping select{min-width:0;padding:6px;border:1px solid #bdd5d4;border-radius:8px;background:#fff;color:#152f43}
     .icon{font-size:17px;width:30px;padding:3px;background:#eff4f6;color:#415866}
@@ -234,6 +241,9 @@
   ack.hidden=true;
   const upgrade=node('span',cloud,null,'upgrade');
   const card = node('div',root,null,'card floating');
+  // Disclosure panels change height without a full update.
+  const cardSize=new ResizeObserver(()=>{if(!card.hidden) clamp();});
+  cardSize.observe(card);
   card.id='details';
   cloud.setAttribute('aria-controls',card.id);
   card.setAttribute('aria-live','polite');
@@ -327,12 +337,12 @@
     clamp();
     rememberPosition();
   };
-  let activePair;
+  let activePair,detailsFor;
   function minimize() {
     dismissed=activePair;
     opened=false;
     error='';
-    update(true);
+    update();
   }
   function paint({mood,badge,title},expanded) {
     shape.className='model '+mood+(mood==='learn'?(badge==='?'?' curious':' thinking'):'');
@@ -615,6 +625,7 @@
     const state = current(issues);
     if (!state) {
       if (pip) pip.close();
+      if(!data?.config || !cardRoute(data.config.path)) transfer?.reset();
       observation=null;
       if(issues.length && !demo && document.readyState!=='loading') {
         if(!brokenSince) brokenSince=Date.now();
@@ -632,7 +643,13 @@
     const changes=inspectChanges(state);
     const pending=changes?.active.map(e=>e.id+e.field).join();
     const status=M.status(state,isCopy,error);
-    if(pending && status.mood!=='warn') {
+    const compact=changes?.compact && status.mood!=='warn';
+    if(compact) {
+      status.mood='ok';
+      status.badge='✓';
+      status.title=!pending?'Перенос отмечен':
+        changes.active.every(e=>e.field==='title')?'Название совпадает':'Поля совпадают';
+    } else if(pending && status.mood!=='warn') {
       status.badge=changes.titles.length?'Название':changes.pending.length?'↗ '+changes.pending.length:'✓';
       status.title=changes.titles.length?'Изменено название':changes.pending.length?'Есть изменения в карточке':'Поля совпадают · сохрани копию';
       if(changes.pending.length) status.mood='learn';
@@ -640,20 +657,51 @@
     const offline=!demo && (!navigator.onLine?'Нет сети. Работаю с локальными данными.':connection);
     if(offline && status.mood!=='warn') Object.assign(status,{mood:'offline',badge:'…',title:'Нет связи · '+status.title});
     cloud.classList.toggle('sleep',status.mood==='ok' && Date.now()-activity>90000);
-    const pair = JSON.stringify([M.key(name),value,code,diff,M.sources(data),originals.length,stat.warn,pending]);
+    const pair = JSON.stringify([M.key(name),value,code,diff,M.sources(data),originals.length,stat.warn,pending,compact]);
+    if(activePair!==pair) detailsFor=null;
     activePair=pair;
     if (dismissed !== pair) dismissed = null;
     const warn = status.mood==='warn';
     const expanded=opened || !!error || (!pip && dismissed!==pair &&
       !!(stat.warn || mismatch || pending || (isCopy && !M.codeId(code))));
-    const signature = JSON.stringify([pair,!!state.raw,stat,expanded,warn,error,!!pip,release?.version,offline,ackUntil>Date.now(),
+    const signature = JSON.stringify([pair,!!state.raw,stat,warn,error,!!pip,release?.version,offline,ackUntil>Date.now(),
       state.sharedStats,state.sharedCard,data.team,data.outbox?.length,changes?.key]);
-    if (!force && previous === signature && host.isConnected) return;
+    // A visibility change alone doesn't require rebuilding the panel or
+    // recalculating the character-level comparison and field menus.
+    if (!force && previous === signature && host.isConnected && (!expanded || card.childElementCount)) {
+      if(card.hidden===expanded) {
+        paint(status,expanded);
+        if(expanded) requestAnimationFrame(clamp);
+      }
+      return;
+    }
     previous = signature;
     show();
     const {title}=status;
     paint(status,expanded);
     function content(parent) {
+      if(compact) {
+        parent.classList.add('complete');
+        if(pending) node('div',parent,'Сохрани карточку на сайте.','saveHint');
+        if(!diff) node('div',parent,'Нет оригинала для сверки наценки.','note');
+        const more=node('details',parent,null,'moreChecks');
+        node('summary',more,'Подробнее · 1С '+code);
+        function populate() {
+          if(more.childElementCount>1) return;
+          values(more,state);
+          transfer.render(more,changes);
+        }
+        more.ontoggle=()=>{
+          if(!more.isConnected) return;
+          detailsFor=more.open?pair:null;
+          if(more.open) populate();
+        };
+        if(detailsFor===pair || changes.settings) {
+          populate();
+          more.open=true;
+        }
+        return;
+      }
       if(changes?.titles.length && !warn) {
         transfer.renderTitles(parent,changes);
         if(diff && status.mood!=='offline') {
@@ -673,7 +721,7 @@
       header(box,title);
       if(offline) node('div',box,offline,'note');
       content(box);
-      if(changes) transfer.render(box,changes);
+      if(changes && !compact) transfer.render(box,changes);
     }
     if(!expanded) return;
     if (warn) card.classList.add('warn');
@@ -693,7 +741,7 @@
       if(canAccept(state)) button(row,'Оставить',e=>{if(e.isTrusted) supplierDecision(state);},'primary');
       else button(row,'Скрыть',minimize);
     }
-    if(changes) transfer.render(card,changes);
+    if(changes && !compact) transfer.render(card,changes);
     if (release) {
       button(node('div',card,null,'row'),release.restore?'Вернуться на стабильную':`Обновить до ${release.label} →`,e=>{
         if (e.isTrusted) chrome.runtime.sendMessage({op:'showRelease'});
@@ -833,9 +881,11 @@
     function fieldChanged(e) {
       if (picking || !data?.config || e.target === host) return;
       const c=data.config;
-      if(!cardRoute(c.path) || (!e.target.matches?.([c.markup,c.supplier,c.code].join(',')) &&
-          !(e.target.matches?.('select') && supplierField(c.supplier)===e.target))) return;
-      error = '';
+      if(!cardRoute(c.path)) return;
+      const base=e.target.matches?.([c.markup,c.supplier,c.code].join(',')) ||
+        (e.target.matches?.('select') && supplierField(c.supplier)===e.target);
+      if(!base && !(transfer && e.target.closest?.('form'))) return;
+      if(base) error = '';
       clearTimeout(timer);
       timer = setTimeout(()=>{timer=null;update();},e.type==='change'?0:180);
     }
@@ -851,6 +901,8 @@
     const poll = setInterval(() => {
       if (!demo && !chrome.runtime?.id) {
         clearInterval(poll);
+        cardSize.disconnect();
+        transfer?.reset();
         stopHoliday?.();
         data = null;
         drag = null;

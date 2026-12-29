@@ -51,7 +51,7 @@ async function browser() {
     assert.equal(status.ok,true);
     assert.equal(status.version,prior?previousVersion:'1.5.0');
     console.log('Native messaging connected');
-    const betaUpgrade=prior && previousVersion==='2.0.102' && release==='2.0.103';
+    const betaUpgrade=prior && previousVersion==='2.0.103' && release==='2.0.104';
     if(betaUpgrade) await p.evaluate(()=>chrome.storage.local.set({
       'changeFields:https://example.org':{title:'name:f_Name'},
       cardChanges:[{code:'001',origin:'https://example.org',items:{title:{before:'Было',after:'Стало',done:[]}}}]
@@ -66,7 +66,7 @@ async function browser() {
     await p.locator('#install').waitFor();
     if(betaUpgrade) {
       assert.equal(await p.inputValue('#channel'),'beta');
-      assert.match(await p.innerText('#title'),/2\.1\.0 Beta 3/);
+      assert.match(await p.innerText('#title'),/2\.1\.0 Beta 4/);
     }
     assert(await p.locator('#setup').isHidden());
     const closed=p.waitForEvent('close',{timeout:60000});

@@ -212,6 +212,27 @@ async function exercise(ctx,popup) {
     const [x,y,,,right,bottom]=model.content;
     await p.mouse.click((x+right)/2,(y+bottom)/2);
   }
+  async function toggleTest(p) {
+    await p.bringToFront();
+    const count=Number(process.env.OBL_BENCH_FIELDS||500);
+    await p.evaluate(count=>{
+      const box=document.createElement('div');
+      box.hidden=true;
+      box.innerHTML=Array.from({length:count},(_,i)=>`<label for="extra${i}">Поле ${i}</label><input id="extra${i}" name="extra${i}">`).join('');
+      document.querySelector('form').append(box);
+      window.timings=[];
+      let start;
+      window.addEventListener('click',()=>{start=performance.now();},true);
+      window.addEventListener('click',()=>window.timings.push(performance.now()-start));
+    },count);
+    const r=await position(p);
+    for(let i=0;i<12;i++) await p.mouse.click(r.x,r.y);
+    const samples=await p.evaluate(()=>window.timings);
+    assert.equal(samples.length,12);
+    console.log(`Toggle handler time (ms), ${count} extra labelled inputs:`,samples.map(n=>n.toFixed(1)).join(', '));
+    samples.sort((a,b)=>a-b);
+    console.log('Median:',((samples[5]+samples[6])/2).toFixed(1));
+  }
   async function setup(origin,expected='Обучение') {
     const p = await ctx.newPage();
     await p.goto(origin+'/edit/123');
@@ -933,6 +954,10 @@ async function exercise(ctx,popup) {
   await clickCloudButton(target,'Полное название и части');
   await until(async()=>(await text(target)).includes('Копировать часть 3'));
   await target.fill('[name=f_Name]','Новое белое малое');
+  await until(async()=>(await text(target)).includes('Совпадают или отмечены · 1'));
+  assert.doesNotMatch(await text(target),/Название · ✓ совпадает|Название: Новое/);
+  assert.match(await text(target),/Описание · перенести/);
+  await clickCloudButton(target,'Совпадают или отмечены · 1');
   await until(async()=>(await text(target)).includes('Название · ✓ совпадает'));
   await target.click('.btn-sm');
   await until(async()=>(await changes())[0].items.title.done.includes(replica));
@@ -949,6 +974,7 @@ async function exercise(ctx,popup) {
   await clickCloudButton(target,'Готово вручную');
   await until(async()=>(await changes())[0].items.photos.done.includes(replica));
   await target.reload();
+  await clickCloudButton(target,'Совпадают или отмечены · 2');
   await until(async()=>(await text(target)).includes('Фото · ✓ готово'));
   await clickCloudButton(target,'Фото · ✓ готово');
   await clickCloudButton(target,'Вернуть в список');
@@ -1012,8 +1038,40 @@ async function exercise(ctx,popup) {
   await clickCloudButton(target,'К полю 3');
   assert.equal(await target.evaluate(()=>document.activeElement.name),'f_Name3');
   await target.fill('[name=f_Name3]','А-1201');
+  const hint='Сохрани карточку на сайте.';
+  await until(async()=>(await text(target)).includes(hint));
+  const compact=await text(target);
+  assert.match(compact,/Название совпадает/);
+  assert.doesNotMatch(compact,/Изменено название|Память изменений|Настроить поля|К переносу|Название · ✓/);
+  await preview(target,'title-fixed');
+  if(process.argv.includes('--toggle')) await toggleTest(target);
+  await clickCloudButton(target,'Подробнее · 1С 007');
   await until(async()=>(await text(target)).includes('Название · ✓ совпадает'));
-  assert.doesNotMatch(await text(target),/Изменено название/);
+  await clickCloudButton(target,'Настроить поля');
+  await until(async()=>(await text(target)).includes('Применить поля'));
+  await clickCloudButton(target,'Закрыть настройку');
+  await until(async()=>!(await text(target)).includes('Применить поля'));
+  await clickCloudButton(target,'Подробнее · 1С 007');
+  await until(async()=>!(await text(target)).includes('Настроить поля'));
+  // Dynamic forms can replace an input without dispatching an input event.
+  await target.evaluate(()=>{
+    const el=document.querySelector('[name=f_Name3]');
+    const next=el.cloneNode();
+    next.value='А-120';
+    el.replaceWith(next);
+  });
+  await until(async()=>(await text(target)).includes('Добавлено в конце: «1»'));
+  await target.fill('[name=f_Name3]','А-1201');
+  await until(async()=>(await text(target)).includes(hint));
+  await target.evaluate(()=>document.querySelector('[name=rate]').selectedIndex=-1);
+  await until(async()=>(await text(target)).includes('Проверь наценку') || (await text(target)).includes('Копия отличается'));
+  assert(!(await text(target)).includes(hint));
+  await target.evaluate(()=>document.querySelector('[name=rate]').selectedIndex=0);
+  await until(async()=>(await text(target)).includes(hint));
+  await target.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.title.done.includes(replica));
+  await until(async()=>(await text(target)).includes('Перенос отмечен'));
+  assert(!(await text(target)).includes(hint));
   assert((await send({op:'clearChanges'})).ok);
   assert.equal((await changes()).length,0);
   await original.close();
