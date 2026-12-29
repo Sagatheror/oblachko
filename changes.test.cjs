@@ -3,6 +3,17 @@ require('./extension/core.js');
 require('./extension/changes.js');
 const C=CardChanges,a='https://a.example',b='https://b.example',c='https://c.example';
 const copy={sources:[a]};
+for(const [parts,title] of [
+  [[' Облако ','  белое',' малое  '],'Облако белое малое'],
+  [['Облако','','малое'],'Облако малое'],
+  [['','белое',''],'белое'],
+  [[null,null,'малое'],'малое'],
+  [['','',''],'']
+]) assert.equal(C.titleText(parts),title);
+const parts=['Облако','','малое'];
+const combined=C.merge([],a,'002',{title:{before:'Облако',after:'Облако малое',parts}});
+assert.deepEqual(combined[0].items.title.parts,parts);
+assert.equal(C.merge(combined,a,'002',{title:{before:'Облако малое',after:'Облако малое',parts}}),combined);
 let rows=C.merge([],a,'001',{title:{before:'Было',after:'Стало'},width:{before:'10',after:'20'}});
 const first=rows[0].id;
 assert.equal(C.matching(rows,copy,c,'1').length,0);

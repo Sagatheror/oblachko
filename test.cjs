@@ -885,7 +885,9 @@ async function exercise(ctx,popup) {
         ${route.request().url().startsWith(replica)?'<ul class="select2-selection__rendered"><li class="select2-selection__choice">Восток</li></ul>':
           '<select name="f_Provider"><option>Восток</option></select>'}
         <select name="rate"><option>25 %</option></select>
-        <input name="f_Name" value="Старое"><textarea name="f_Description">Старый текст</textarea>
+        <input name="f_Name" value="Старое">
+        ${route.request().url().startsWith(fresh)?`<input name="${route.request().url().endsWith('-custom')?'f_Custom':'f_Name2'}"><input name="f_Name3">`:''}
+        <textarea name="f_Description">Старый текст</textarea>
         <input name="f_Length" value="10"><input name="f_Width" value="20"><input name="f_Height" value="30">
         <input type="password" name="password" value="private">
         <div class="gallery"><img src="/1.png?token=private"><img src="/2.png"></div>
@@ -898,6 +900,8 @@ async function exercise(ctx,popup) {
   await original.goto(fresh+'/netcat/message.php?transfer');
   await until(async()=>(await text(original)).includes('Обучение'));
   await original.fill('[name=f_Name]','Новое');
+  await original.fill('[name=f_Name2]','   белое  ');
+  await original.fill('[name=f_Name3]','малое');
   await original.fill('textarea','<b>Локальный текст</b>');
   for(const [key,n] of [['Length',11],['Width',22],['Height',33]]) await original.fill(`[name=f_${key}]`,String(n));
   await original.evaluate(()=>document.querySelector('.gallery').append(document.querySelector('img')));
@@ -907,6 +911,9 @@ async function exercise(ctx,popup) {
   const row=(await changes())[0];
   assert.equal(row.code,'007');
   assert.equal(Object.keys(row.items).length,6);
+  assert.equal(row.items.title.before,'Старое');
+  assert.equal(row.items.title.after,'Новое белое малое');
+  assert.deepEqual(row.items.title.parts,['Новое','белое','малое']);
   assert.equal(row.items.photos.after,'2.png\n1.png');
   assert.equal(row.items.description.before,'Старый текст');
   assert.equal(row.items.description.after,'<b>Локальный текст</b>');
@@ -921,6 +928,10 @@ async function exercise(ctx,popup) {
   await until(async()=>!(await text(target)).includes('К переносу: 6'));
   await target.fill('[name=f_ItemID]','007');
   await target.fill('[name=f_Name]','Новое');
+  await until(async()=>(await text(target)).includes('Название · перенести'));
+  await clickCloudButton(target,'Название · перенести');
+  await until(async()=>(await text(target)).includes('Копировать часть 3'));
+  await target.fill('[name=f_Name]','Новое белое малое');
   await until(async()=>(await text(target)).includes('Название · ✓ совпадает'));
   await target.click('.btn-sm');
   await until(async()=>(await changes())[0].items.title.done.includes(replica));
@@ -941,6 +952,37 @@ async function exercise(ctx,popup) {
   await clickCloudButton(target,'Фото · ✓ готово');
   await clickCloudButton(target,'Вернуть в список');
   await until(async()=>!(await changes())[0].items.photos.done.length);
+  await original.fill('[name=f_Name2]','');
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.title.after==='Новое малое');
+  assert.equal((await changes())[0].items.title.before,'Новое белое малое');
+  assert.deepEqual((await changes())[0].items.title.done,[]);
+  await original.fill('[name=f_Name]','');
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.title.after==='малое');
+  await original.fill('[name=f_Name3]','');
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.title.after==='');
+  const map=await team.evaluate(async origin=>{
+    const tab=(await chrome.tabs.query({})).find(t=>t.url?.startsWith(origin+'/netcat/message.php?transfer'));
+    const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:async origin=>{
+      const key='site:'+origin;
+      const {config}= (await chrome.storage.local.get(key))[key];
+      return chrome.runtime.sendMessage({op:'mapChanges',version:config.version,mapping:{
+        title:'name:f_Name3',title2:'name:f_Custom',title3:'name:f_Name'
+      }});
+    },args:[origin]});
+    return result;
+  },fresh);
+  assert.ok(map.ok);
+  await until(async()=>await team.evaluate(async origin=>(await chrome.storage.local.get('changeFields:'+origin))['changeFields:'+origin]?.title3==='name:f_Name',fresh));
+  await original.goto(fresh+'/netcat/message.php?transfer-custom');
+  await until(async()=>(await text(original)).includes('Обучение'));
+  await original.fill('[name=f_Name3]','Первое');
+  await original.fill('[name=f_Custom]','Второе');
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.title.after==='Первое Второе Старое');
+  await team.evaluate(origin=>chrome.storage.local.remove('changeFields:'+origin),fresh);
   await original.goto(fresh+'/netcat/add.php?transfer');
   await until(async()=>(await text(original)).includes('Обучение'));
   await original.fill('[name=f_ItemID]','008');
@@ -949,6 +991,7 @@ async function exercise(ctx,popup) {
   await until(async()=>(await changes())[0].code==='008');
   assert.match((await changes())[0].items.photos.after,/added.jpg/);
   assert.equal((await changes())[0].items.title.before,'');
+  assert.equal((await changes())[0].items.title.after,'Старое');
   assert((await send({op:'clearChanges'})).ok);
   assert.equal((await changes()).length,0);
   await original.close();

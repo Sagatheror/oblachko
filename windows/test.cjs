@@ -51,6 +51,11 @@ async function browser() {
     assert.equal(status.ok,true);
     assert.equal(status.version,prior?previousVersion:'1.5.0');
     console.log('Native messaging connected');
+    const betaUpgrade=prior && previousVersion==='2.0.101' && release==='2.0.102';
+    if(betaUpgrade) await p.evaluate(()=>chrome.storage.local.set({
+      'changeFields:https://example.org':{title:'name:f_Name'},
+      cardChanges:[{code:'001',origin:'https://example.org',items:{title:{before:'Было',after:'Стало',done:[]}}}]
+    }));
     await p.evaluate(async version=>{
       await chrome.storage.local.set({'site:https://example.org':{rows:[{name:'Test',list:[30]}],source:'https://test.example'},
         ...(version?{release:{version,checked:Date.now()}}:{})});
@@ -59,6 +64,10 @@ async function browser() {
     if(process.env.OBL_CHANNEL) await p.selectOption('#channel',process.env.OBL_CHANNEL);
     else if(prior) await p.click('#check');
     await p.locator('#install').waitFor();
+    if(betaUpgrade) {
+      assert.equal(await p.inputValue('#channel'),'beta');
+      assert.match(await p.innerText('#title'),/2\.1\.0 Beta 2/);
+    }
     assert(await p.locator('#setup').isHidden());
     const closed=p.waitForEvent('close',{timeout:60000});
     await p.click('#install',{noWaitAfter:true}).catch(e=>{if(!p.isClosed())throw e;});
@@ -69,6 +78,12 @@ async function browser() {
     const next=await ctx.newPage();
     await next.goto(url);
     assert.equal(await next.evaluate(()=>chrome.runtime.getManifest().version),release);
+    if(betaUpgrade) {
+      const state=await next.evaluate(()=>chrome.storage.local.get(['cardChanges','changeFields:https://example.org','release']));
+      assert.equal(state.cardChanges[0].items.title.after,'Стало');
+      assert.equal(state['changeFields:https://example.org'].title,'name:f_Name');
+      assert.equal(state.release.channel,'beta');
+    }
     assert.deepEqual(await next.evaluate(async()=>(await chrome.storage.local.get('site:https://example.org'))['site:https://example.org']),
       {rows:[{name:'Test',list:[30]}],source:'https://test.example'});
     console.log('GitHub ZIP, automatic restart and storage preservation passed:',release);

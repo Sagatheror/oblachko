@@ -2,7 +2,6 @@
 (() => {
   const C=CardChanges;
   const aliases={
-    title:/^(name|title|itemname|productname|nazvanie|naimenovanie|название|наименование)$/i,
     description:/^(description|fulldescription|descriptionfull|detailtext|text|opisanie|описание)$/i,
     length:/^(length|lenght|dlina|длина)$/i,
     width:/^(width|shirina|ширина)$/i,
@@ -12,15 +11,34 @@
   const images=/photo|foto|image|picture|gallery|kartink|фото|изображ|галере/i;
   const simple=s=>s.replace(/^f_/i,'').replace(/[\s_-]/g,'').replace(/(?:мм|см|mm|cm)$/i,'');
   const label=el=>el.labels?.[0]?.innerText?.trim().split('\n')[0].slice(0,55) || el.getAttribute('aria-label') || el.placeholder || '';
+  function titleIndex(text) {
+    return /^(?:name|title|itemname|itemtitle|productname|producttitle|(?:nazvanie|naimenovanie)(?:tovara)?|(?:название|наименование)(?:товара)?)(?:part|часть)?([0-3]?)$/i
+      .exec(simple(text).replace(/[\[\]:*(),.№]/g,''))?.[1];
+  }
+  function detectTitle(choices,auto) {
+    const groups=new Map();
+    for(const [key,el] of choices) {
+      const index=titleIndex(el.name||el.id)??titleIndex(label(el));
+      if(index===undefined) continue;
+      groups.set(index,groups.has(index)?null:key);
+    }
+    // Both Name, Name2, Name3 and Name, Name1, Name2 are common.
+    const order=groups.has('0')?['0','1','2']:
+      groups.has('')?(groups.has('1') && !groups.has('3')?['','1','2']:['','2','3']):['1','2','3'];
+    order.forEach((index,i)=>{
+      if(groups.get(index)) auto[C.titleFields[i]]=groups.get(index);
+    });
+  }
   function controls(form,safe,config) {
     const choices=new Map(), auto={};
-    for(const el of form.querySelectorAll('input,textarea,[contenteditable=true]')) {
+    for(const el of form.querySelectorAll('input,textarea,select,[contenteditable=true]')) {
       if(!safe(el) || el.disabled || el.readOnly || [config.code,config.markup,config.supplier].some(s=>el.matches(s))) continue;
       const key=el.name?'name:'+el.name:el.id?'id:'+el.id:'';
       if(!key || key.length>150 || /login|mail|phone|телефон|адрес|address|auth|user|парол/i.test(key)) continue;
       choices.set(key,choices.has(key)?null:el);
     }
     for(const [key,el] of choices) if(!el) choices.delete(key);
+    detectTitle(choices,auto);
     for(const field of textFields) {
       const test=aliases[field];
       let found=[...choices].filter(([,el])=>test.test(simple(el.name||el.id)));
@@ -30,12 +48,27 @@
     return {choices,auto};
   }
   function valueOf(el) {
+    if(el.matches('select')) return [...el.selectedOptions].filter(o=>o.value && !o.disabled).map(o=>o.label).join(' ');
     if(el.matches('textarea') && el.id) {
       const editor=document.getElementById(el.id+'_ifr') || document.getElementById('cke_'+el.id)?.querySelector('iframe');
       const body=editor?.contentDocument?.body;
       if(body?.isContentEditable) return body.innerHTML.trim();
     }
     return (el.value??el.innerHTML).trim();
+  }
+  function titleOf({choices,auto},mapping) {
+    const selected=new Set();
+    const parts=[];
+    for(const field of C.titleFields) {
+      const key=mapping[field]??auto[field];
+      if(!key || key==='-') {parts.push(null);continue;}
+      const el=choices.get(key);
+      if(!el) return {warning:'Поле названия не найдено. Проверь настройку.'};
+      if(selected.has(key)) return {warning:'Одно поле выбрано дважды. Выбери разные части названия.'};
+      selected.add(key);
+      parts.push(MarkupMemory.clean(valueOf(el)));
+    }
+    return {parts,text:selected.size?C.titleText(parts):undefined};
   }
   function photos(form,selected) {
     const uploads=[...form.querySelectorAll('input[type=file]')];
@@ -84,27 +117,28 @@
         expanded.clear();
       }
       const {choices,auto}=controls(form,safe,data.config);
+      const title=titleOf({choices,auto},mapping);
       const photo=photos(form,mapping.photos);
       const values={},tooLong=[];
       for(const field of C.fields) {
         const key=mapping[field]??auto[field];
-        if(key==='-') continue;
+        if(field!=='title' && key==='-') continue;
         const el=choices.get(key);
-        const value=field==='photos'?photo.value:el?valueOf(el):undefined;
+        const value=field==='title'?title.text:field==='photos'?photo.value:el?valueOf(el):undefined;
         if(value===undefined && !(field==='photos' && field in initial.values)) continue;
         if(value?.length>32000 || /data:image\/[^;]+;base64,/i.test(value)) {tooLong.push(field);continue;}
         values[field]=value??'';
         if(!(field in initial.values)) initial.values[field]=state.creating?'':values[field];
       }
       const rows=C.matching(list,data,site,code);
-      const matches=(field,item)=>field!=='photos' && values[field]===item.after;
+      const matches=(field,item)=>field!=='photos' && values[field]===(field==='title'?MarkupMemory.clean(item.after):item.after);
       const entries=rows.flatMap(row=>Object.entries(row.items).map(([field,item])=>({
         field,id:row.id,item,match:matches(field,item),done:C.done(item,site)
       })));
       const active=copy?entries.filter(e=>!e.done):[];
       const pending=active.filter(e=>!e.match);
-      const key=JSON.stringify([revision,settings,notice,Object.keys(values),tooLong,entries.map(e=>e.match)]);
-      return {site,copy,choices,auto,photo,values,tooLong,entries,rows,pending,active,key,
+      const key=JSON.stringify([revision,settings,notice,title.warning,values.title,Object.keys(values),tooLong,entries.map(e=>e.match)]);
+      return {site,copy,choices,auto,photo,title,values,tooLong,entries,rows,pending,active,key,
         mapping,version:data.config.version,code,creating:state.creating};
     }
     function save(info) {
@@ -122,6 +156,7 @@
         const before=initial.values[field];
         if(before!==after) delta[field]={before,after};
       }
+      if(delta.title) delta.title.parts=info.title.parts;
       initial.values=info.creating?{}:{...info.values};
       initial.code=info.code;
       return Object.keys(delta).length?{delta}:undefined;
@@ -138,8 +173,17 @@
     function configure(parent,info) {
       node('div',parent,'Настрой до редактирования. После применения текущие значения станут исходными. Настройки действуют на этом сайте.','note');
       const selects={};
-      for(const field of C.fields) {
-        const labelEl=node('label',parent,C.labels[field],'mapping');
+      node('div',parent,'Название собирается по порядку. Пустые части пропускаются.','note');
+      const mapping=()=>Object.fromEntries(Object.entries(selects).filter(([,el])=>el.value).map(([field,el])=>[field,el.value]));
+      let preview;
+      function showTitle() {
+        const title=titleOf(info,mapping());
+        preview.textContent=title.warning || 'Итог: '+(title.text===undefined?'поля не выбраны':title.text||'пусто');
+        return !title.warning;
+      }
+      for(const field of C.mappingFields) {
+        const index=C.titleFields.indexOf(field);
+        const labelEl=node('label',parent,index<0?C.labels[field]:`Название ${index+1}`,'mapping');
         const select=selects[field]=node('select',labelEl);
         const add=(key,text)=>{node('option',select,text).value=key;};
         add('','Авто · '+(field==='photos'?(field in info.values?'найдено':'нет'):info.auto[field]?.split(':').slice(1).join(':')||'нет'));
@@ -149,13 +193,24 @@
         const saved=info.mapping[field]||'';
         if(saved && ![...select.options].some(o=>o.value===saved)) add(saved,'Нет на форме · '+saved);
         select.value=saved;
+        if(index>=0) select.onchange=showTitle;
+        if(index===2) {
+          preview=node('div',parent,null,'note');
+          showTitle();
+        }
       }
       button(parent,'Применить поля',e=>{
         if(!e.isTrusted) return;
-        const mapping={};
-        for(const [field,select] of Object.entries(selects)) if(select.value) mapping[field]=select.value;
-        send({op:'mapChanges',version:info.version,mapping});
+        if(showTitle()) send({op:'mapChanges',version:info.version,mapping:mapping()});
       },'primary');
+    }
+    function copyButton(parent,label,text) {
+      button(parent,label,async e=>{
+        if(!e.isTrusted) return;
+        const btn=e.currentTarget;
+        try {await navigator.clipboard.writeText(text);btn.textContent='Скопировано';}
+        catch {btn.textContent='Выдели текст выше';}
+      });
     }
     function render(parent,info) {
       if(!info) return;
@@ -164,6 +219,8 @@
       node('div',box,info.copy?`К переносу: ${info.pending.length} · 1С ${info.code||'—'}`:
         'При сохранении сравню: '+(Object.keys(info.values).map(k=>C.labels[k]).join(', ')||'поля не найдены'),'note');
       if(notice) node('div',box,notice,'note');
+      if(info.title.warning) node('div',box,info.title.warning,'note');
+      else if(!settings && 'title' in info.values) node('div',box,'Название: '+(info.values.title||'пусто'),'note');
       if(info.tooLong.length) node('div',box,'Пропущено: большой текст или встроенное фото · '+info.tooLong.map(k=>C.labels[k]).join(', '),'note');
       for(const row of info.rows) {
         node('div',box,new URL(row.origin).host+' · '+new Date(row.at).toLocaleString('ru'),'note');
@@ -179,12 +236,15 @@
           node('div',part,'Стало: '+(item.after||'пусто'),'new');
           if(!info.copy) continue;
           const rowButtons=node('div',part,null,'actions');
-          if(field!=='photos' && item.after) button(rowButtons,'Копировать',async e=>{
-            if(!e.isTrusted) return;
-            const btn=e.currentTarget;
-            try {await navigator.clipboard.writeText(item.after);btn.textContent='Скопировано';}
-            catch {btn.textContent='Выдели текст выше';}
-          });
+          if(field!=='photos' && item.after) copyButton(rowButtons,'Копировать',item.after);
+          if(field==='title' && item.parts?.filter(p=>p!==null).length>1) {
+            item.parts.forEach((text,i)=>{
+              if(text===null) return;
+              const row=node('div',part,null,'actions');
+              node('span',row,`${i+1}. ${text||'пусто'}`);
+              if(text) copyButton(row,`Копировать часть ${i+1}`,text);
+            });
+          }
           button(rowButtons,done?'Вернуть в список':'Готово вручную',e=>{
             if(e.isTrusted) send({op:'markChange',code:info.code,id,field,done:!done});
           });

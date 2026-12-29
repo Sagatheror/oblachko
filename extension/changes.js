@@ -2,6 +2,10 @@
 (() => {
   const labels={title:'Название',description:'Описание',length:'Длина',width:'Ширина',height:'Высота',photos:'Фото'};
   const fields=Object.keys(labels);
+  // Keep the Beta 1 setting and history key for the first input and the complete title.
+  const titleFields=['title','title2','title3'];
+  const mappingFields=[...titleFields,...fields.slice(1)];
+  const titleText=parts=>MarkupMemory.clean(parts.filter(Boolean).join(' '));
   const copy=data=>!!MarkupMemory.sources(data).length || data.team?.group==='copy';
   const accepts=(data,origin)=>copy(data) && (!MarkupMemory.sources(data).length || MarkupMemory.sources(data).includes(origin));
   const matching=(list,data,site,code)=>list.filter(row=>row.code===code && (copy(data)?
@@ -16,6 +20,10 @@
       if(!change || ![change.before,change.after].every(v=>typeof v==='string' && v.length<=32000) ||
         change.before===change.after || items[key]?.after===change.after) continue;
       items[key]={before:change.before,after:change.after,done:[]};
+      const parts=change.parts;
+      if(key==='title' && Array.isArray(parts) && parts.length===3 &&
+        parts.every(p=>p===null || (typeof p==='string' && p.length<=32000 && MarkupMemory.clean(p)===p)) &&
+        titleText(parts)===change.after) items.title.parts=parts;
       updated=true;
     }
     if(!updated) return list;
@@ -36,5 +44,5 @@
       }
     }
   }
-  globalThis.CardChanges={fields,labels,copy,matching,done,merge,mark};
+  globalThis.CardChanges={fields,labels,titleFields,mappingFields,titleText,copy,matching,done,merge,mark};
 })();

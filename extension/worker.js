@@ -171,7 +171,7 @@ async function handle(m, sender) {
   if(!popup && data.config && m.op==='mapChanges') {
     if(m.version!==data.config.version) throw Error('Настройки изменились. Обнови вкладку.');
     const mapping={};
-    for(const field of CardChanges.fields) {
+    for(const field of CardChanges.mappingFields) {
       const key=m.mapping[field];
       if(typeof key==='string' && key.length<=150) mapping[field]=key;
     }
