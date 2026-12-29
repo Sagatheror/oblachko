@@ -305,14 +305,14 @@
     flag.hidden=!badge;
     flag.textContent=badge;
     upgrade.hidden=!release || expanded;
-    upgrade.textContent=release?'↑ '+release.version:'';
+    upgrade.textContent=release?(release.restore?'Стабильная':'↑ '+release.label):'';
     cloud.disabled=!!picking;
     cloud.setAttribute('aria-expanded',String(expanded));
     ack.hidden=Date.now()>=ackUntil || !!picking;
     cloud.classList.toggle('acknowledged',!ack.hidden);
     cloud.title=[title,mood==='learn' && badge.includes('/')?badge:'',pip?'В окне':'',
       ack.hidden?'':'Записано в Firebase',
-      release?'Обновление '+release.version:'',expanded?'Свернуть':'Показать подробности'].filter(Boolean).join(' · ');
+      release?'Обновление '+release.label:'',expanded?'Свернуть':'Показать подробности'].filter(Boolean).join(' · ');
     cloud.setAttribute('aria-label','Облачко: '+cloud.title);
     card.hidden=!expanded;
   }
@@ -636,7 +636,7 @@
       else button(row,'Скрыть',minimize);
     }
     if (release) {
-      button(node('div',card,null,'row'),`Обновить до ${release.version} →`,e=>{
+      button(node('div',card,null,'row'),release.restore?'Вернуться на стабильную':`Обновить до ${release.label} →`,e=>{
         if (e.isTrusted) chrome.runtime.sendMessage({op:'showRelease'});
       },'primary');
     }

@@ -14,6 +14,8 @@ internal sealed class Setup : Form {
     readonly Button remove = new Button();
     readonly byte[] package;
     readonly Version version;
+    readonly string beta;
+    bool restore;
     readonly string fresh = Path.Combine(Updater.Home,"extension");
     const string TitleText = "Облачко • Установка и обновление";
     [STAThread]
@@ -68,7 +70,7 @@ internal sealed class Setup : Form {
             package=output.ToArray();
         }
         var temp=Path.Combine(Path.GetTempPath(),"Oblachko-"+Guid.NewGuid().ToString("N"));
-        try {version=Updater.Unpack(package,temp);}
+        try {version=Updater.Unpack(package,temp);beta=Updater.Beta(temp);}
         finally { if(Directory.Exists(temp)) Directory.Delete(temp,true); }
         Text=TitleText;
         StartPosition=FormStartPosition.CenterScreen;
@@ -78,7 +80,7 @@ internal sealed class Setup : Form {
         ClientSize=new Size(620,367);
         BackColor=Color.White;
         ForeColor=Color.FromArgb(25,47,71);
-        LabelAt("Облачко  "+version,20,45,true);
+        LabelAt("Облачко  "+(beta??version.ToString()),20,45,true);
         LabelAt("Обновления из GitHub по кнопке в Яндекс Браузере. Помощник работает только во время проверки и установки. Права администратора не нужны.",68,56);
         LabelAt("Папка расширения",130,26);
         paths.SetBounds(24,160,452,30);
@@ -112,6 +114,7 @@ internal sealed class Setup : Form {
     void Inspect() {
         string folder=(string)paths.SelectedItem;
         install.Enabled=false;
+        restore=false;
         remove.Visible=false;
         try {
             Updater.CheckFolder(folder);
@@ -121,9 +124,10 @@ internal sealed class Setup : Form {
                 install.Text="Установить";
             } else {
                 var current=Updater.Manifest(folder);
-                if(current>version) throw new InvalidOperationException("Установлена более новая версия. Скачайте последний установщик.");
-                state.Text="В папке версия "+current+". Файлы расширения будут заменены. История и настройки останутся в прежнем профиле. Сохраните открытые карточки.";
-                install.Text=current==version?"Настроить обновления":"Обновить и настроить";
+                restore=beta==null && Updater.CanRestore(folder,version);
+                if(current>version && !restore) throw new InvalidOperationException("Установлена более новая версия. Скачайте последний установщик.");
+                state.Text="В папке версия "+(Updater.Beta(folder)??current.ToString())+". Файлы расширения будут заменены. История и настройки останутся в прежнем профиле. Сохраните открытые карточки.";
+                install.Text=restore?"Вернуться на стабильную":current==version?"Настроить обновления":"Обновить и настроить";
             }
             install.Enabled=true;
         } catch { state.Text="Выберите действующую папку extension с manifest.json. Если установлена более новая версия, скачайте последний установщик."; }
@@ -139,7 +143,7 @@ internal sealed class Setup : Form {
             }
             bool existing=File.Exists(Path.Combine(folder,"manifest.json"));
             using(var gate=Updater.Lock(folder)) {
-                Updater.Apply(folder,package,version,true);
+                Updater.Apply(folder,package,version,true,restore);
                 Updater.Register(folder,Updater.Home,Application.ExecutablePath);
             }
             string message=existing?

@@ -19,10 +19,10 @@ $('release').onclick=()=>openPage('updates.html');
 function version(release) {
   const current=chrome.runtime.getManifest().version;
   const offer=Releases.offer(release,current);
-  $('version').textContent=current;
+  $('version').textContent=Releases.label;
   $('release').hidden=!offer;
   $('manage').hidden=!!offer;
-  if(offer) $('release').textContent=`Обновить до ${offer.version} →`;
+  if(offer) $('release').textContent=offer.restore?'Вернуться на стабильную':`Обновить до ${offer.label} →`;
   else $('manage').textContent=Releases.newer(current,release?.version)?`На GitHub ${release.version} ↗`:'Обновления ↗';
 }
 chrome.storage.onChanged.addListener((c,area)=>{

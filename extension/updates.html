@@ -15,6 +15,13 @@
 <main>
   <header><span>☁</span> Облачко <small id="current"></small></header>
   <h1 id="title">Обновления</h1>
+  <label>Канал обновлений
+    <select id="channel" disabled>
+      <option value="stable">Стабильный</option>
+      <option value="beta">Бета · тестовые версии</option>
+    </select>
+  </label>
+  <p id="hint">Выбор канала запускает проверку. Установка — только по кнопке.</p>
   <p id="status" role="status"></p>
   <section>
     <b id="heading"></b>

@@ -373,8 +373,9 @@ async function loadPeople() {
   try {
     const [{names,versions},{release}]=await Promise.all([send('directory'),chrome.storage.local.get('release')]);
     if(id!==generation) return;
-    const latest=Releases.valid(release?.version)?release.version:chrome.runtime.getManifest().version;
-    $('versionHelp').textContent=`Сравнение с версией ${latest}${release?.version?' по данным последней проверки GitHub':' на этом устройстве'}. Показана последняя известная версия аккаунта. Она передаётся при включённой записи хотя бы на одном сайте.`+
+    const stable=release?.channel==='beta'?release.stableVersion:release?.version;
+    const latest=Releases.valid(stable)?stable:Releases.installedBeta?'2.0.2':chrome.runtime.getManifest().version;
+    $('versionHelp').textContent=`Сравнение со стабильной версией ${latest}. Показана последняя известная версия аккаунта. Она передаётся при включённой записи хотя бы на одном сайте.`+
       (Object.values(versions).some(v=>Releases.newer(latest,v))?' «Напомнить» копирует текст для чата.':'');
     const list=Object.entries(names).sort((a,b)=>a[1].localeCompare(b[1],'ru'));
     for(const [uid,name] of list) $('people').append(person(uid,name,versions[uid],latest));

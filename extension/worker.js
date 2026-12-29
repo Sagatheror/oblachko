@@ -3,44 +3,58 @@ importScripts('core.js','releases.js','memory.js','connection.js','sync.js');
 const current = chrome.runtime.getManifest().version;
 const updatesPage = chrome.runtime.getURL('updates.html');
 let checking;
-async function checkRelease() {
+async function checkRelease(selected) {
   const {release: old} = await chrome.storage.local.get('release');
-  const release = {...old, failed:false, checked:Date.now()};
+  const channel=selected||Releases.channel(old),preview=channel==='beta';
+  const release = {...(channel===Releases.channel(old)?old:{}),channel,failed:false,checked:Date.now()};
+  release.stableVersion=old?.stableVersion || (old?.channel!=='beta'?old?.version:undefined);
+  if(preview!==Releases.betaName(release.display)) {
+    delete release.version;
+    delete release.display;
+    delete release.notes;
+  }
   release.local = await Releases.localVersion().catch(()=>null);
   const request=url=>fetch(url,{
     credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store',
     redirect:'error', signal:AbortSignal.timeout(12000)
   });
   try {
-    const response = await request(Releases.api);
+    const response = await request(preview?Releases.feed:Releases.api);
     if (response.status===404) {
       delete release.version;
+      delete release.display;
       delete release.notes;
     } else {
       if (!response.ok) throw Error('GitHub unavailable');
-      const info = Releases.parse(await response.json());
-      if (!info) throw Error('Incomplete release');
-      Object.assign(release,info);
+      const body=await response.json();
+      const info=preview?body.map(item=>Releases.parse(item,true)).find(Boolean):Releases.parse(body);
+      if (!info && !preview) throw Error('Incomplete release');
+      if(info) Object.assign(release,info);
+      else {delete release.version;delete release.notes;delete release.display;}
+      if(preview) release.stableVersion=body.map(item=>Releases.parse(item)).find(Boolean)?.version||release.stableVersion;
     }
   } catch {
     try {
       // The workflow advances stable only after publishing the ZIP. A cached
       // manifest can lag behind a more recent successful release API result.
-      const response=await request(Releases.stable);
+      const response=await request(preview?Releases.beta:Releases.stable);
       if(!response.ok) throw Error();
-      const {version}=await response.json();
-      if(!Releases.valid(version)) throw Error();
+      const {version,version_name}=await response.json();
+      if(!Releases.valid(version) || preview!==Releases.betaName(version_name)) throw Error();
       if(!Releases.valid(release.version) || Releases.newer(version,release.version)) {
         release.version=version;
+        if(preview) release.display=version_name;
         release.notes='Подробности на странице выпуска GitHub.';
       }
     } catch {release.failed=true;}
   }
+  if(!preview) release.stableVersion=release.version;
   await chrome.storage.local.set({release});
   await badge(release);
 }
-function check() {
-  if (!checking) checking = checkRelease().finally(()=>{checking=null;});
+function check(selected) {
+  if(checking && selected) return checking.then(()=>check(selected));
+  if (!checking) checking = checkRelease(selected).finally(()=>{checking=null;});
   return checking;
 }
 async function badge(state) {
@@ -128,7 +142,9 @@ chrome.runtime.onInstalled.addListener(()=>{
 chrome.runtime.onStartup.addListener(()=>ordered(restoreSites).catch(e=>console.warn(e.message)));
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // Internal release commands do not depend on the active tab or sender URL.
-  const task = message.op==='checkRelease' ? check() :
+  const task = message.op==='chooseChannel' && sender.url?.split('#')[0]===updatesPage &&
+    ['stable','beta'].includes(message.channel) ? check(message.channel) :
+    message.op==='checkRelease' ? check() :
     message.op==='showRelease' ? handle(message,sender) :
     sender.url?.split('#')[0]===teamPage ? cloud(()=>settings(message)) : ordered(()=>handle(message,sender));
   task.then(value => reply({ok:true,value}), error => reply({error:error.message}));

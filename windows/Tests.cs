@@ -70,6 +70,18 @@ class Tests {
         Updater.Apply(target,zip,version,false);
         Check(File.ReadAllText(marker)=="keep" && File.ReadAllText(field)!="previous","Unexpected file replacement");
         Reject(()=>Updater.Apply(target,zip,version,false));
+        File.WriteAllText(manifest,current.Replace(version.ToString(),"3.0.0"));
+        Reject(()=>Updater.Apply(target,zip,version,false));
+        if(Updater.Beta(target)==null) {
+            Reject(()=>Updater.Apply(target,zip,version,false,true));
+            File.WriteAllText(manifest,File.ReadAllText(manifest).Insert(1,"\"version_name\":\"3.1.0 Beta 1\","));
+            Reject(()=>Updater.Apply(target,zip,version,false));
+            Check(!Updater.CanRestore(target,new Version("2.0.1")),"Old downgrade allowed");
+            Updater.Apply(target,zip,version,false,true);
+        } else {
+            Reject(()=>Updater.Apply(target,zip,version,false,true));
+            File.WriteAllText(manifest,current);
+        }
         var profile=Directory.CreateDirectory(Path.Combine(root,"Default")).FullName;
         var settings=new System.Collections.Generic.Dictionary<string,object>();
         settings[Updater.Id(target)]=new {location=4,path=target};

@@ -48,14 +48,16 @@ async function browser() {
     const url=`chrome-extension://${id}/updates.html`;
     await p.goto(url);
     const status=await p.evaluate(()=>chrome.runtime.sendNativeMessage('ru.oblachko.update.'+chrome.runtime.id,{op:'status'}));
-    assert.deepEqual(status,{ok:true,version:prior?previousVersion:'1.5.0'});
+    assert.equal(status.ok,true);
+    assert.equal(status.version,prior?previousVersion:'1.5.0');
     console.log('Native messaging connected');
     await p.evaluate(async version=>{
       await chrome.storage.local.set({'site:https://example.org':{rows:[{name:'Test',list:[30]}],source:'https://test.example'},
         ...(version?{release:{version,checked:Date.now()}}:{})});
     },prior?null:release);
     await p.reload();
-    if(prior) await p.click('#check');
+    if(process.env.OBL_CHANNEL) await p.selectOption('#channel',process.env.OBL_CHANNEL);
+    else if(prior) await p.click('#check');
     await p.locator('#install').waitFor();
     assert(await p.locator('#setup').isHidden());
     const closed=p.waitForEvent('close',{timeout:60000});

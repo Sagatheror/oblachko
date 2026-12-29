@@ -24,6 +24,15 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$version"
           fi
           echo "TAG=v$version" >> "$GITHUB_ENV"
+          label="$(node -p "require('./extension/manifest.json').version_name ?? ''")"
+          if [[ -n "$label" ]]; then
+            [[ "$label" =~ ^[0-9]+\.[0-9]+\.[0-9]+\ Beta\ [1-9][0-9]*$ ]]
+            echo "CHANNEL=beta" >> "$GITHUB_ENV"
+            echo "LABEL=$label" >> "$GITHUB_ENV"
+          else
+            echo "CHANNEL=stable" >> "$GITHUB_ENV"
+            echo "LABEL=v$version" >> "$GITHUB_ENV"
+          fi
           node core.test.cjs
           node updates.test.cjs
           node team.test.cjs
@@ -33,17 +42,24 @@ jobs:
         run: |
           ./windows/build.ps1
           node windows/test.cjs
-      - name: Publish stable release
+      - name: Publish selected channel
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$TAG" oblachko-*.zip Oblachko-Setup-*.exe SHA256SUMS.txt \
-            --verify-tag --title "Облачко $TAG" --notes-file CHANGES.txt
-          # A public, CORS-enabled fallback for offices sharing GitHub's API quota.
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/stable" --silent 2>/dev/null; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/stable" -f sha="$GITHUB_SHA" --silent
+          flags=()
+          if [[ "$CHANNEL" == beta ]]; then
+            flags=(--prerelease --latest=false)
           else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/stable -f sha="$GITHUB_SHA" --silent
+            test "$CHANNEL" = stable
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          fi
+          gh release create "$TAG" oblachko-*.zip Oblachko-Setup-*.exe SHA256SUMS.txt \
+            --verify-tag --title "Облачко $LABEL" --notes-file CHANGES.txt "${flags[@]}"
+          # A public, CORS-enabled fallback for offices sharing GitHub's API quota.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$CHANNEL" --silent 2>/dev/null; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$CHANNEL" -f sha="$GITHUB_SHA" --silent
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$CHANNEL" -f sha="$GITHUB_SHA" --silent
           fi

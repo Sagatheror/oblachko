@@ -162,6 +162,16 @@ async function run(){
   await new Promise(resolve=>dispatch({op:'checkRelease'},{},resolve));
   assert.equal(release.release.failed,true);
   assert.equal(release.release.version,'1.2.1');
+  const choose=(channel,url=chrome.runtime.getURL('updates.html#check'))=>new Promise(resolve=>dispatch({op:'chooseChannel',channel},{url},resolve));
+  assert.ok((await choose('beta','https://example.org')).error);
+  assert.equal(release.release.channel,'stable');
+  context.fetch=async url=>url===Releases.beta?Response.json({version:'2.0.101',version_name:'2.1.0 Beta 1'}):{status:403};
+  assert.ok((await choose('beta')).ok);
+  assert.equal(release.release.display,'2.1.0 Beta 1');
+  assert.equal(release.release.stableVersion,'1.2.1');
+  assert.ok((await choose('stable')).ok);
+  assert.equal(release.release.failed,true);
+  assert.equal(release.release.version,undefined);
   const invalid=await new Promise(resolve=>dispatch({op:'record'},{},resolve));
   assert.match(invalid.error,/рабочий сайт/);
   console.log('Team data and worker routing passed');

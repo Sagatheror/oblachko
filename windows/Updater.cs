@@ -126,7 +126,18 @@ internal static class Updater {
             if(!File.Exists(Path.Combine(staging,name))) throw new InvalidDataException("В архиве отсутствует "+name);
         return Manifest(staging);
     }
-    internal static void Apply(string target,byte[] zip,Version expected,bool setup) {
+    internal static string Beta(string folder) {
+        var json=Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(folder,"manifest.json"),Utf8));
+        object name;
+        if(!json.TryGetValue("version_name",out name)) return null;
+        if(!(name is string) || !Regex.IsMatch((string)name,@"\A\d+\.\d+\.\d+ Beta [1-9]\d*\z"))
+            throw new InvalidDataException("Неизвестный канал выпуска.");
+        return (string)name;
+    }
+    internal static bool CanRestore(string folder,Version version) {
+        return version>=new Version("2.0.2") && Beta(folder)!=null && Manifest(folder)>version;
+    }
+    internal static void Apply(string target,byte[] zip,Version expected,bool setup,bool restore=false) {
         CheckFolder(target);
         var parent=Path.GetDirectoryName(target);
         Directory.CreateDirectory(parent);
@@ -144,7 +155,9 @@ internal static class Updater {
                 return;
             }
             var current=Manifest(target);
-            if(version<current || (!setup && version==current)) throw new InvalidDataException("Версия на диске уже такая же или новее.");
+            if(restore) {
+                if(!CanRestore(target,version) || Beta(staging)!=null) throw new InvalidDataException("Разрешён только возврат с беты на стабильную версию.");
+            } else if(version<current || (!setup && version==current)) throw new InvalidDataException("Версия на диске уже такая же или новее.");
             Directory.CreateDirectory(backup);
             var changed=new Stack<string>();
             try {
@@ -221,12 +234,13 @@ internal static class Updater {
         var buffer=input.ReadBytes(length);
         if(buffer.Length!=length) throw new InvalidDataException("Неполный запрос.");
         var message=Json.Deserialize<Dictionary<string,string>>(Utf8.GetString(buffer));
-        if(message["op"]=="status") return new {ok=true,version=Manifest(folder).ToString()};
-        if(message["op"]!="install") throw new InvalidDataException("Неизвестный запрос.");
+        if(message["op"]=="status") return new {ok=true,version=Manifest(folder).ToString(),restore=true};
+        bool restore=message["op"]=="restore";
+        if(!restore && message["op"]!="install") throw new InvalidDataException("Неизвестный запрос.");
         var version=VersionOf(message["version"]);
         using(var gate=Lock(folder)) {
-            if(version<=Manifest(folder)) throw new InvalidDataException("Проверьте версию ещё раз.");
-            Apply(folder,Release(version),version,false);
+            if(restore ? !CanRestore(folder,version) : version<=Manifest(folder)) throw new InvalidDataException("Проверьте версию ещё раз.");
+            Apply(folder,Release(version),version,false,restore);
         }
         return new {ok=true,version=version.ToString()};
     }
