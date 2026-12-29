@@ -11,6 +11,16 @@ for(const [parts,title] of [
   [['','',''],'']
 ]) assert.equal(C.titleText(parts),title);
 const parts=['Облако','','малое'];
+const edits=(a,b)=>C.titleDiff(a,b).filter(r=>r.changed).map(r=>[r.old,r.next]);
+assert.deepEqual(edits('Модель 12340','Модель 123401'),[['','1']]);
+assert.deepEqual(edits('А-33 Б-55','А-34 Б-56'),[['3','4'],['5','6']]);
+assert.deepEqual(edits('Лира ✨','Лира'),[[' ✨','']]);
+assert.deepEqual(edits('X'.repeat(1000),'Y'.repeat(1000)),[['X'.repeat(1000),'Y'.repeat(1000)]]);
+const oldTitle={before:'Модель А-120',after:'Модель А-1201',parts:['Модель','','А-1201']};
+assert.deepEqual(C.titlePlan(oldTitle,{text:oldTitle.before,parts:[oldTitle.before,null,null]}).changed.map(p=>p.i),[2]);
+assert.deepEqual(C.titlePlan(oldTitle,{text:'Модель А-120',parts:['Модель','','А-120']}).changed.map(p=>p.i),[2]);
+const removed={before:'Модель 1 А',after:'Модель А',beforeParts:['Модель','1','А'],parts:['Модель','','А']};
+assert.deepEqual(C.titlePlan(removed,null).changed.map(p=>p.i),[1]);
 const combined=C.merge([],a,'002',{title:{before:'Облако',after:'Облако малое',parts}});
 assert.deepEqual(combined[0].items.title.parts,parts);
 assert.equal(C.merge(combined,a,'002',{title:{before:'Облако малое',after:'Облако малое',parts}}),combined);

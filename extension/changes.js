@@ -6,6 +6,77 @@
   const titleFields=['title','title2','title3'];
   const mappingFields=[...titleFields,...fields.slice(1)];
   const titleText=parts=>MarkupMemory.clean(parts.filter(Boolean).join(' '));
+  const validParts=(parts,text)=>Array.isArray(parts) && parts.length===3 &&
+    parts.every(p=>p===null || (typeof p==='string' && p.length<=32000 && MarkupMemory.clean(p)===p)) &&
+    titleText(parts)===text;
+
+  // Keep the surrounding text intact, including repeated digits. Bound the
+  // comparison matrix for unusually long names; those get one changed span.
+  function titleDiff(before,after) {
+    const a=Array.from(before),b=Array.from(after);
+    let start=0,endA=a.length,endB=b.length;
+    while(start<endA && start<endB && a[start]===b[start]) start++;
+    while(endA>start && endB>start && a[endA-1]===b[endB-1]) {endA--;endB--;}
+    const runs=[];
+    function add(old,next) {
+      if(!old && !next) return;
+      const last=runs.at(-1),changed=old!==next;
+      if(last && last.changed===changed) {last.old+=old;last.next+=next;}
+      else runs.push({old,next,changed});
+    }
+    const prefix=a.slice(0,start).join(''),suffix=a.slice(endA).join('');
+    add(prefix,prefix);
+    const n=endA-start,m=endB-start;
+    if(!n || !m || (n+1)*(m+1)>65536) {
+      add(a.slice(start,endA).join(''),b.slice(start,endB).join(''));
+    } else {
+      const stride=m+1,table=new Uint16Array((n+1)*stride);
+      for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) {
+        const k=i*stride+j;
+        table[k]=a[start+i]===b[start+j]?1+table[k+stride+1]:Math.max(table[k+1],table[k+stride]);
+      }
+      let i=0,j=0;
+      while(i<n || j<m) {
+        const k=i*stride+j;
+        if(i<n && j<m && a[start+i]===b[start+j]) add(a[start+i++],b[start+j++]);
+        else if(i<n && (j===m || table[k+stride]>=table[k+1])) add(a[start+i++],'');
+        else add('',b[start+j++]);
+      }
+    }
+    add(suffix,suffix);
+    return runs;
+  }
+  function titlePlan(item,live) {
+    const before=live?.text??item.before,after=item.after;
+    const runs=titleDiff(before,after);
+    const parts=item.parts;
+    const aligned=values=>!!parts && !!values && parts.every((p,i)=>(p===null)===(values[i]===null));
+    const sameLayout=aligned(live?.parts);
+    const old=sameLayout?live.parts:before===item.before && aligned(item.beforeParts)?item.beforeParts:null;
+    const changed=[];
+    if(old) {
+      parts.forEach((text,i)=>{
+        if(text!==old[i]) changed.push({i,text,runs:titleDiff(old[i],text)});
+      });
+    } else if(parts) {
+      // Beta 2 only stored the new parts. Locate inserted/replaced text
+      // in that title without guessing which input supplied a deleted word.
+      let offset=0;
+      const ranges=[];
+      for(const run of runs) {
+        if(run.changed) ranges.push([offset,offset+run.next.length]);
+        offset+=run.next.length;
+      }
+      offset=0;
+      parts.forEach((text,i)=>{
+        if(!text) return;
+        const end=offset+text.length;
+        if(ranges.some(([a,b])=>a<end && b>offset)) changed.push({i,text});
+        offset=end+1;
+      });
+    }
+    return {runs,changed,sameLayout};
+  }
   const copy=data=>!!MarkupMemory.sources(data).length || data.team?.group==='copy';
   const accepts=(data,origin)=>copy(data) && (!MarkupMemory.sources(data).length || MarkupMemory.sources(data).includes(origin));
   const matching=(list,data,site,code)=>list.filter(row=>row.code===code && (copy(data)?
@@ -20,10 +91,10 @@
       if(!change || ![change.before,change.after].every(v=>typeof v==='string' && v.length<=32000) ||
         change.before===change.after || items[key]?.after===change.after) continue;
       items[key]={before:change.before,after:change.after,done:[]};
-      const parts=change.parts;
-      if(key==='title' && Array.isArray(parts) && parts.length===3 &&
-        parts.every(p=>p===null || (typeof p==='string' && p.length<=32000 && MarkupMemory.clean(p)===p)) &&
-        titleText(parts)===change.after) items.title.parts=parts;
+      if(key==='title' && validParts(change.parts,change.after)) {
+        items.title.parts=change.parts;
+        if(validParts(change.beforeParts,change.before)) items.title.beforeParts=change.beforeParts;
+      }
       updated=true;
     }
     if(!updated) return list;
@@ -44,5 +115,5 @@
       }
     }
   }
-  globalThis.CardChanges={fields,labels,titleFields,mappingFields,titleText,copy,matching,done,merge,mark};
+  globalThis.CardChanges={fields,labels,titleFields,mappingFields,titleText,titleDiff,titlePlan,copy,matching,done,merge,mark};
 })();

@@ -131,6 +131,23 @@
     .change .old{color:#587082}
     .actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
     .actions button{background:white;padding:7px}
+    .titleAlert{margin:12px 0;padding:12px;border:1px solid #efcd90;border-left:4px solid #dc8219;border-radius:13px;background:#fffbf2}
+    .titleAlert>b{color:#874509;font-size:15px}
+    .sourceLine{color:#5c6e7c;font-size:12px;margin:2px 0 9px}
+    .partNumber{display:block;margin-top:12px}
+    .editHint{margin:7px 0;color:#82410c;font-size:13px;font-weight:600}
+    .editLine{display:grid;grid-template-columns:66px minmax(0,1fr);align-items:baseline;margin:5px 0;gap:6px;user-select:text}
+    .editLine>span{font-size:12px;color:#516674}
+    .editLine>div{white-space:pre-wrap;max-height:140px;overflow:auto;line-height:1.55}
+    .editLine del,.editLine ins{font-weight:750;border-radius:3px;padding:0 2px}
+    .editLine del{background:#ffdad5;color:#932d29}
+    .editLine ins{background:#a7efd3;color:#065543;text-decoration:underline;text-underline-offset:2px}
+    .titleAlert .actions{gap:6px}
+    .titleAlert .actions button{background:#e2f1ed;padding:8px 10px}
+    .titleAlert>.actions button:first-child{background:#12675f;color:white}
+    .titleMore,.supplierInfo{margin-top:10px;font-size:13px;color:#365568}
+    .titleMore summary,.supplierInfo>summary{cursor:pointer;font-weight:600}
+    .titleAlert .manual{margin-top:6px;background:none;color:#526b7a;padding:5px 0}
     .mapping{display:grid;grid-template-columns:90px 1fr;align-items:center;margin:8px 0}
     .mapping select{min-width:0;padding:6px;border:1px solid #bdd5d4;border-radius:8px;background:#fff;color:#152f43}
     .icon{font-size:17px;width:30px;padding:3px;background:#eff4f6;color:#415866}
@@ -223,7 +240,7 @@
   let data, originals=[], choice, picking, opened = false, dismissed, previous = '', drag, pip, timer, error = '', release, team;
   let connection='',activity=Date.now(),ackUntil=0,brokenSince=0,positioned=false,celebration;
   let observation;
-  const transfer=demo?null:globalThis.createTransfer?.({node,button,safe,refresh:()=>update(true)});
+  const transfer=demo?null:globalThis.createTransfer?.({node,button,safe,focusControl,refresh:()=>update(true)});
   function inspectChanges(state) {
     try {return transfer?.inspect(state,data);}
     catch {return undefined;} // An unsupported editor must not interrupt a markup check.
@@ -363,6 +380,9 @@
   function focusField(field) {
     const el = field==='supplier'?supplierField(data.config.supplier):single(data.config[field]);
     if(!safe(el)) return;
+    focusControl(el);
+  }
+  function focusControl(el) {
     const widget=el.matches('select') && el.nextElementSibling?.matches('.select2-container,.select2')
       ? el.nextElementSibling.querySelector('.select2-selection,[role=combobox]') : null;
     const target=widget||el;
@@ -407,7 +427,7 @@
     const origin=diff?.origin ? new URL(diff.origin).host+(diff.shared?' · Firebase':'') : 'Firebase · без адреса сайта';
     if(diff?.alias) {
       node('div',parent,`Подтверждена пара: ${diff.original.name} ↔ ${name} (${diff.alias.uid?'команда':'локально'}).`,'note');
-      if(parent===card && (!diff.alias.uid || (data.team?.write && diff.alias.uid===team?.uid))) {
+      if((parent===card || parent.parentElement===card) && (!diff.alias.uid || (data.team?.write && diff.alias.uid===team?.uid))) {
         button(parent,'Отменить соответствие',e=>{if(e.isTrusted) supplierDecision(state,true);});
       }
     }
@@ -457,7 +477,7 @@
     }
     if(state.creating && !M.codeId(code)) node('div',parent,'Для записи новой карточки нужен код 1С от 1 до 100 символов.','note');
     else if(code && !M.codeId(code)) node('div',parent,'Код 1С длиннее 100 символов. Сверка недоступна.','note');
-    else if(diff) node('div',parent,`Код 1С ${code}: совпадает с оригиналом. Источник: ${origin}.`,'note');
+    else if(diff) node('div',parent,`Код 1С ${code}: поставщик и наценка совпадают. Источник: ${origin}.`,'note');
     else if (M.sources(data).length) node('div',parent,
       !M.codeId(code) ? 'Нет кода 1С для сверки.' : `Код 1С ${code}: в выбранных источниках нет оригинала.`,'note');
     else if (!demo) node('div',parent,!M.codeId(code) ? 'Код 1С пуст. Будет записана только наценка.' :
@@ -613,8 +633,9 @@
     const pending=changes?.active.map(e=>e.id+e.field).join();
     const status=M.status(state,isCopy,error);
     if(pending && status.mood!=='warn') {
-      status.badge='↗ '+changes.active.length;
-      status.title+=' · Проверь изменения';
+      status.badge=changes.titles.length?'Название':changes.pending.length?'↗ '+changes.pending.length:'✓';
+      status.title=changes.titles.length?'Изменено название':changes.pending.length?'Есть изменения в карточке':'Поля совпадают · сохрани копию';
+      if(changes.pending.length) status.mood='learn';
     }
     const offline=!demo && (!navigator.onLine?'Нет сети. Работаю с локальными данными.':connection);
     if(offline && status.mood!=='warn') Object.assign(status,{mood:'offline',badge:'…',title:'Нет связи · '+status.title});
@@ -632,13 +653,26 @@
     show();
     const {title}=status;
     paint(status,expanded);
+    function content(parent) {
+      if(changes?.titles.length && !warn) {
+        transfer.renderTitles(parent,changes);
+        if(diff && status.mood!=='offline') {
+          const supplier=node('details',parent,null,'supplierInfo');
+          node('summary',supplier,'Поставщик и наценка совпадают · '+M.percent(value));
+          values(supplier,state);
+        } else values(parent,state);
+      } else {
+        values(parent,state);
+        if(changes?.titles.length) transfer.renderTitles(parent,changes);
+      }
+    }
     if (pip) {
       const body = pip.document.body;
       body.replaceChildren();
       const box = node('div',body,null,'card' + (warn?' warn':''));
       header(box,title);
       if(offline) node('div',box,offline,'note');
-      values(box,state);
+      content(box);
       if(changes) transfer.render(box,changes);
     }
     if(!expanded) return;
@@ -649,7 +683,7 @@
     }
     button(bar,'−',minimize,'icon').title = 'Свернуть';
     if(offline) node('div',card,offline,'note');
-    values(card,state);
+    content(card);
     if (warn) {
       const row = node('div',card,null,'row');
       if (!mismatch && !error) {

@@ -96,7 +96,7 @@
     }
     return {available,value:active?parts.join('\n'):undefined};
   }
-  globalThis.createTransfer=({node,button,safe,refresh})=>{
+  globalThis.createTransfer=({node,button,safe,refresh,focusControl})=>{
     let initial,settings=false,notice='',cache,revision=0;
     const expanded=new Set();
     function load(all,site) {
@@ -128,7 +128,10 @@
         if(value===undefined && !(field==='photos' && field in initial.values)) continue;
         if(value?.length>32000 || /data:image\/[^;]+;base64,/i.test(value)) {tooLong.push(field);continue;}
         values[field]=value??'';
-        if(!(field in initial.values)) initial.values[field]=state.creating?'':values[field];
+        if(!(field in initial.values)) {
+          initial.values[field]=state.creating?'':values[field];
+          if(field==='title') initial.parts=state.creating?title.parts.map(p=>p===null?null:''):title.parts;
+        }
       }
       const rows=C.matching(list,data,site,code);
       const matches=(field,item)=>field!=='photos' && values[field]===(field==='title'?MarkupMemory.clean(item.after):item.after);
@@ -137,8 +140,9 @@
       })));
       const active=copy?entries.filter(e=>!e.done):[];
       const pending=active.filter(e=>!e.match);
-      const key=JSON.stringify([revision,settings,notice,title.warning,values.title,Object.keys(values),tooLong,entries.map(e=>e.match)]);
-      return {site,copy,choices,auto,photo,title,values,tooLong,entries,rows,pending,active,key,
+      const titles=pending.filter(e=>e.field==='title');
+      const key=JSON.stringify([revision,settings,notice,title.warning,title.parts,Object.keys(values),tooLong,entries.map(e=>e.match)]);
+      return {site,copy,choices,auto,photo,title,values,tooLong,entries,rows,pending,active,titles,key,
         mapping,version:data.config.version,code,creating:state.creating};
     }
     function save(info) {
@@ -156,7 +160,8 @@
         const before=initial.values[field];
         if(before!==after) delta[field]={before,after};
       }
-      if(delta.title) delta.title.parts=info.title.parts;
+      if(delta.title) Object.assign(delta.title,{parts:info.title.parts,beforeParts:initial.parts});
+      initial.parts=info.title.parts;
       initial.values=info.creating?{}:{...info.values};
       initial.code=info.code;
       return Object.keys(delta).length?{delta}:undefined;
@@ -212,6 +217,86 @@
         catch {btn.textContent='Выдели текст выше';}
       });
     }
+    function comparison(parent,runs,live) {
+      const edits=runs.filter(r=>r.changed);
+      if(edits.length===1) {
+        const {old,next}=edits[0];
+        const where=edits[0]===runs.at(-1)?' в конце':edits[0]===runs[0]?' в начале':'';
+        if(old.length+next.length<=32) {
+          const hint=!old?`Добавлено${where}: «${next}»`:!next?`Удалено${where}: «${old}»`:`Замена: «${old}» → «${next}»`;
+          node('div',parent,hint,'editHint');
+        }
+      }
+      for(const [side,label,tag] of [['old',live?'В копии':'Было','del'],['next',live?'Оригинал':'Стало','ins']]) {
+        const line=node('div',parent,null,'editLine');
+        node('span',line,label);
+        const content=node('div',line);
+        for(const run of runs) {
+          if(!run[side]) continue;
+          if(run.changed) node(tag,content,run[side]);
+          else content.append(run[side]);
+        }
+        if(!content.textContent) node('i',content,'пусто');
+      }
+    }
+    function jump(parent,info,i) {
+      const field=C.titleFields[i];
+      const el=info.choices.get(info.mapping[field]??info.auto[field]);
+      if(el) button(parent,'К полю '+(i+1),e=>{
+        if(e.isTrusted && el.isConnected && safe(el)) focusControl(el);
+      });
+    }
+    function renderTitles(parent,info) {
+      for(const {item,id} of info.titles) {
+        const row=info.rows.find(r=>r.id===id);
+        const live=info.values.title!==undefined?info.title:null;
+        const {changed,runs,sameLayout}=C.titlePlan(item,live);
+        const box=node('div',parent,null,'titleAlert');
+        const multi=item.parts?.filter(p=>p!==null).length>1;
+        const indices=changed.map(p=>p.i+1).join(', ');
+        const location=multi && indices?(changed.length===1?' · часть ':' · части ')+indices:'';
+        node('b',box,'Название'+location);
+        node('div',box,`1С ${info.code} · ${new URL(row.origin).host}`,'sourceLine');
+        if(!live) node('div',box,'Поле в копии не найдено. Проверь настройку.','note');
+        const showParts=multi && changed.length && changed.every(part=>part.runs);
+        if(showParts) {
+          for(const part of changed) {
+            if(changed.length>1) node('b',box,'Часть '+(part.i+1),'partNumber');
+            comparison(box,part.runs,live && sameLayout);
+            if(sameLayout) {
+              const actions=node('div',box,null,'actions');
+              if(part.text) copyButton(actions,'Копировать часть '+(part.i+1),part.text);
+              else node('b',actions,'Очисти поле '+(part.i+1));
+              jump(actions,info,part.i);
+            }
+          }
+        } else comparison(box,runs,live);
+        const single=live?.parts.filter(p=>p!==null).length===1;
+        if(single) {
+          const actions=node('div',box,null,'actions');
+          if(item.after) copyButton(actions,'Копировать название',item.after);
+          else node('b',actions,'Очисти название');
+          jump(actions,info,live.parts.findIndex(p=>p!==null));
+        }
+        const history=live && live.text!==item.before;
+        if(multi || !single || history) {
+          const more=node('details',box,null,'titleMore');
+          node('summary',more,multi?'Полное название и части':'Изменение оригинала');
+          if(history) comparison(more,C.titleDiff(item.before,item.after),false);
+          else if(showParts) comparison(more,runs,live);
+          if(!single && item.after) copyButton(node('div',more,null,'actions'),'Копировать название',item.after);
+          item.parts?.forEach((text,i)=>{
+            if(!text) return;
+            const line=node('div',more,null,'actions');
+            node('span',line,`${i+1}. ${text}`);
+            copyButton(line,`Копировать часть ${i+1}`,text);
+          });
+        }
+        button(box,'Готово вручную',e=>{
+          if(e.isTrusted) send({op:'markChange',code:info.code,id,field:'title',done:true});
+        },'manual');
+      }
+    }
     function render(parent,info) {
       if(!info) return;
       const box=node('div',parent,null,'transfer');
@@ -220,11 +305,13 @@
         'При сохранении сравню: '+(Object.keys(info.values).map(k=>C.labels[k]).join(', ')||'поля не найдены'),'note');
       if(notice) node('div',box,notice,'note');
       if(info.title.warning) node('div',box,info.title.warning,'note');
-      else if(!settings && 'title' in info.values) node('div',box,'Название: '+(info.values.title||'пусто'),'note');
+      else if(!settings && !info.titles.length && 'title' in info.values) node('div',box,'Название: '+(info.values.title||'пусто'),'note');
       if(info.tooLong.length) node('div',box,'Пропущено: большой текст или встроенное фото · '+info.tooLong.map(k=>C.labels[k]).join(', '),'note');
       for(const row of info.rows) {
+        const entries=info.entries.filter(e=>e.id===row.id && !info.titles.includes(e));
+        if(!entries.length) continue;
         node('div',box,new URL(row.origin).host+' · '+new Date(row.at).toLocaleString('ru'),'note');
-        for(const {field,item,done,match,id} of info.entries.filter(e=>e.id===row.id)) {
+        for(const {field,item,done,match,id} of entries) {
           const part=node('details',box,null,'change');
           const status=!info.copy?'изменено':done?'✓ готово':match?'✓ совпадает':field==='photos'?'сверь вручную':
             field in info.values?'перенести':'поле не найдено';
@@ -232,8 +319,11 @@
           const key=id+field;
           part.open=expanded.has(key);
           part.ontoggle=()=>{if(part.isConnected) part.open?expanded.add(key):expanded.delete(key);};
-          node('div',part,'Было: '+(item.before||'пусто'),'old');
-          node('div',part,'Стало: '+(item.after||'пусто'),'new');
+          if(field==='title') comparison(part,C.titleDiff(item.before,item.after),false);
+          else {
+            node('div',part,'Было: '+(item.before||'пусто'),'old');
+            node('div',part,'Стало: '+(item.after||'пусто'),'new');
+          }
           if(!info.copy) continue;
           const rowButtons=node('div',part,null,'actions');
           if(field!=='photos' && item.after) copyButton(rowButtons,'Копировать',item.after);
@@ -250,11 +340,11 @@
           });
         }
       }
-      if(info.copy && info.active.length) node('div',box,'Совпадения отмечу при сохранении. Если текст должен отличаться или фото проверены, нажми «Готово вручную».','note');
+      if(info.copy && info.active.length) node('div',box,'Совпадения отмечу при сохранении. «Готово вручную» оставит свой вариант.','note');
       button(box,settings?'Закрыть настройку':'Настроить поля',()=>{settings=!settings;refresh();});
       if(settings) configure(box,info);
       node('div',box,'Только в этом профиле · без отправки в Firebase','note');
     }
-    return {load,inspect,save,render};
+    return {load,inspect,save,render,renderTitles};
   };
 })();

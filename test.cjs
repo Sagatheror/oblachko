@@ -886,7 +886,7 @@ async function exercise(ctx,popup) {
           '<select name="f_Provider"><option>Восток</option></select>'}
         <select name="rate"><option>25 %</option></select>
         <input name="f_Name" value="Старое">
-        ${route.request().url().startsWith(fresh)?`<input name="${route.request().url().endsWith('-custom')?'f_Custom':'f_Name2'}"><input name="f_Name3">`:''}
+        ${route.request().url().startsWith(fresh)||route.request().url().endsWith('-three')?`<input name="${route.request().url().endsWith('-custom')?'f_Custom':'f_Name2'}"><input name="f_Name3">`:''}
         <textarea name="f_Description">Старый текст</textarea>
         <input name="f_Length" value="10"><input name="f_Width" value="20"><input name="f_Height" value="30">
         <input type="password" name="password" value="private">
@@ -914,6 +914,7 @@ async function exercise(ctx,popup) {
   assert.equal(row.items.title.before,'Старое');
   assert.equal(row.items.title.after,'Новое белое малое');
   assert.deepEqual(row.items.title.parts,['Новое','белое','малое']);
+  assert.deepEqual(row.items.title.beforeParts,['Старое','','']);
   assert.equal(row.items.photos.after,'2.png\n1.png');
   assert.equal(row.items.description.before,'Старый текст');
   assert.equal(row.items.description.after,'<b>Локальный текст</b>');
@@ -928,8 +929,8 @@ async function exercise(ctx,popup) {
   await until(async()=>!(await text(target)).includes('К переносу: 6'));
   await target.fill('[name=f_ItemID]','007');
   await target.fill('[name=f_Name]','Новое');
-  await until(async()=>(await text(target)).includes('Название · перенести'));
-  await clickCloudButton(target,'Название · перенести');
+  await until(async()=>(await text(target)).includes('Изменено название'));
+  await clickCloudButton(target,'Полное название и части');
   await until(async()=>(await text(target)).includes('Копировать часть 3'));
   await target.fill('[name=f_Name]','Новое белое малое');
   await until(async()=>(await text(target)).includes('Название · ✓ совпадает'));
@@ -992,6 +993,27 @@ async function exercise(ctx,popup) {
   assert.match((await changes())[0].items.photos.after,/added.jpg/);
   assert.equal((await changes())[0].items.title.before,'');
   assert.equal((await changes())[0].items.title.after,'Старое');
+  // A Beta 2 record has no beforeParts. A one-digit change in part 3
+  // should still be obvious without opening any details.
+  await team.evaluate(async origin=>chrome.storage.local.set({cardChanges:[{
+    id:'test-change',at:Date.now(),origin,code:'007',items:{title:{
+      before:'Модель А-120',after:'Модель А-1201',parts:['Модель','','А-1201'],done:[]
+    }}
+  }]}),fresh);
+  await target.goto(replica+'/netcat/message.php?transfer-three');
+  await target.fill('[name=f_Name]','Модель');
+  await target.fill('[name=f_Name3]','А-120');
+  await until(async()=>(await text(target)).includes('Добавлено в конце: «1»'));
+  const alert=await text(target);
+  assert.match(alert,/Изменено название/);
+  assert.match(alert,/Название · часть 3/);
+  assert.doesNotMatch(alert,/Копия совпадает|Копировать часть 1/);
+  await preview(target,'title-change');
+  await clickCloudButton(target,'К полю 3');
+  assert.equal(await target.evaluate(()=>document.activeElement.name),'f_Name3');
+  await target.fill('[name=f_Name3]','А-1201');
+  await until(async()=>(await text(target)).includes('Название · ✓ совпадает'));
+  assert.doesNotMatch(await text(target),/Изменено название/);
   assert((await send({op:'clearChanges'})).ok);
   assert.equal((await changes()).length,0);
   await original.close();
