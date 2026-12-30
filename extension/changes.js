@@ -1,10 +1,15 @@
-// Local beta data. Keep it separate from site records, templates and the sync queue.
+// Card values stay separate from site records, templates and the sync queue.
 (() => {
-  const labels={title:'Название',description:'Описание',length:'Длина',width:'Ширина',height:'Высота',photos:'Фото'};
+  const labels={title:'Название',description:'Описание',length:'Длина',width:'Ширина',height:'Высота'};
   const fields=Object.keys(labels);
   // Keep the Beta 1 setting and history key for the first input and the complete title.
   const titleFields=['title','title2','title3'];
   const mappingFields=[...titleFields,...fields.slice(1)];
+  // Ignore retired beta fields even if an older browser profile wrote them.
+  const history=(list=[])=>list.flatMap(row=>{
+    const items=Object.fromEntries(Object.entries(row.items).filter(([k])=>fields.includes(k)));
+    return Object.keys(items).length?[{...row,items}]:[];
+  });
   const titleText=parts=>MarkupMemory.clean(parts.filter(Boolean).join(' '));
   const validParts=(parts,text)=>Array.isArray(parts) && parts.length===3 &&
     parts.every(p=>p===null || (typeof p==='string' && p.length<=32000 && MarkupMemory.clean(p)===p)) &&
@@ -115,5 +120,5 @@
       }
     }
   }
-  globalThis.CardChanges={fields,labels,titleFields,mappingFields,titleText,titleDiff,titlePlan,copy,matching,done,merge,mark};
+  globalThis.CardChanges={fields,labels,titleFields,mappingFields,history,titleText,titleDiff,titlePlan,copy,matching,done,merge,mark};
 })();

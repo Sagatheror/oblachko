@@ -6,7 +6,7 @@ function cloud(task) {
   return result;
 }
 const local=chrome.storage.local;
-const emptyCache={templates:[],sharedEntries:[],sharedAliases:[],teamRevision:null};
+const emptyCache={templates:[],sharedEntries:[],sharedAliases:[],teamRevision:null,fieldAccess:null};
 async function resetTeam(migrating=false) {
   await ordered(async()=>{
     const changes={...emptyCache,account:null,teamStatus:null};
@@ -16,6 +16,8 @@ async function resetTeam(migrating=false) {
       delete v.outbox;
       delete v.team;
       delete v.autoTemplate;
+      delete v.changeFields;
+      delete v.fieldsPaused;
       delete v.templateAt;
       if(v.last) delete v.last.sharedID;
       changes[k]=v;
@@ -44,8 +46,17 @@ async function exchange(refresh=true) {
       all[k]?.team?.write && all[k].team.uid===session.uid);
     const ops=sites.flatMap(k=>all[k].outbox||[]);
     const sent=new Set(ops.map(op=>op.id));
-    const snapshot=await TeamConnection.exchange(session,ops,all.teamRevision,all.sharedEntries,refresh,all.sharedAliases,
+    // Older clients strip unknown template properties. Refresh their cached
+    // templates on the first successful exchange after an upgrade/rollback.
+    const initialized=all.fieldAccess?.uid===session.uid && all.fieldAccess.version===chrome.runtime.getManifest().version;
+    const snapshot=await TeamConnection.exchange(session,ops,initialized?all.teamRevision:null,all.sharedEntries,refresh,all.sharedAliases,
       sites.length?chrome.runtime.getManifest().version:null);
+    if(refresh && !initialized) {
+      try {
+        const {role}=await TeamConnection.access(session);
+        snapshot.fieldAccess={uid:session.uid,owner:role==='owner',version:chrome.runtime.getManifest().version};
+      } catch { /* Retry the role lookup on the next sync. */ }
+    }
     await ordered(async()=>{
       const changes={...snapshot,teamStatus:{at:Date.now()}};
       // Re-read after the network round trip to keep concurrent saves and edits.
@@ -91,7 +102,10 @@ function setMode(data,group,write,uid) {
   if(data.outbox?.length && (!write || data.team?.group!==group || data.team?.uid!==uid)) {
     throw Error('Сначала отправь или сбрось очередь.');
   }
-  if(data.team && data.team.group!==group) data.autoTemplate=false;
+  if(data.team && data.team.group!==group) {
+    data.autoTemplate=false;
+    delete data.changeFields;
+  }
   data.team={group,write:!!write,uid};
   if(group==='original') {
     data.source='';
@@ -120,6 +134,28 @@ async function installTemplates(m,uid) {
     const pattern=changes['site:'+origin].subdomains && TeamMemory.cityMatch(origin);
     await attachTabs(origin,pattern||TeamMemory.match(origin));
   }
+}
+// Called only on the network queue. Re-read the published template to keep
+// its initial history and base fields intact when editing just the mapping.
+async function publishFields(origin,version,mapping,create) {
+  const C=TeamConnection,s=await C.session();
+  if(!s || (await C.access(s)).role!=='owner') throw Error('Только владелец может менять общие поля.');
+  const remote=await C.request(s,'team/templates');
+  const previous=Object.values(remote||{}).map(text=>TeamMemory.template(JSON.parse(text))).find(t=>t.origin===origin);
+  const id='site:'+origin;
+  const {[id]:data,account}=await local.get([id,'account']);
+  const group=TeamMemory.groupOf(data);
+  if(account?.uid!==s.uid || !data?.config || (data.team && data.team.uid!==s.uid) || !group || version!==data.config.version ||
+    (previous && previous.group!==group) || (!previous && !create)) throw Error('Обнови шаблон сайта и повтори.');
+  const base=previous||{origin,group,config:data.config,sources:MarkupMemory.sources(data)};
+  await C.publish(s,{...base,changeFields:mapping});
+  await ordered(async()=>{
+    const site=(await local.get(id))[id];
+    if((site?.team && site.team.uid!==s.uid) || site?.config?.version!==version) return;
+    if(site.team) site.changeFields=mapping;
+    await local.set({[id]:site,['changeFields:'+origin]:mapping});
+  });
+  await exchange();
 }
 async function settings(m) {
   const C=TeamConnection;
@@ -179,7 +215,8 @@ async function settings(m) {
     if(!group || group!==m.group) throw Error('Проверь роль сайта и повтори.');
     const previous=Object.values(remote.templates||{}).map(t=>TeamMemory.template(JSON.parse(t)))
       .find(t=>t.origin===m.origin);
-    const template={origin:m.origin,config:data.config,sources:MarkupMemory.sources(data),group,seed:previous?.seed};
+    const template={origin:m.origin,config:data.config,sources:MarkupMemory.sources(data),group,seed:previous?.seed,
+      changeFields:previous?.changeFields};
     if(m.op==='history') {
       if(previous?.seed) throw Error('Начальная история сайта уже загружена. Обнови память.');
       if(previous && previous.group!==group) throw Error('Сначала обнови роль в шаблоне команды.');
@@ -197,7 +234,10 @@ async function settings(m) {
   await ordered(async()=>{
     const data=(await local.get(id))[id];
     if(!data?.config) throw Error('Сначала настрой поля на сайте.');
-    if(m.op==='pauseTemplate') data.autoTemplate=false;
+    if(m.op==='pauseTemplate') {
+      data.autoTemplate=false;
+      data.fieldsPaused=true;
+    }
     else if(m.op==='discardTeam') delete data.outbox;
     else setMode(data,m.group,m.write,account.uid);
     await local.set({[id]:data});

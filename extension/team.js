@@ -77,6 +77,7 @@ function card(origin,data,template,all) {
   if(sources.length) detail.push(`Оригиналы: ${sources.map(host).join(', ')}`);
   if(owner) detail.push(template?'Шаблон доступен команде':'Нет шаблона для команды');
   if(template?.seed) detail.push('Начальная история загружена');
+  if(template?.changeFields) detail.push(group && data.autoTemplate?'Поля переноса из шаблона владельца':'В шаблоне есть поля переноса');
   if(template) {
     const managed=group && data.autoTemplate;
     detail.push(managed?(TeamMemory.formKey(data)===TeamMemory.formKey(template)?
@@ -144,6 +145,7 @@ function card(origin,data,template,all) {
     const message=[`${origin} → ${role(group)}`];
     if(history) message.push(`Однократно добавить накопленную историю в Firebase? На устройстве: ${count} записей, ${codes} кодов 1С. Команда увидит поставщиков, наценки и коды. Уже известные коды пропускаются.`);
     if(!history || !template) message.push('Будет сохранён шаблон для сотрудников: адрес, путь формы, поля, кнопка и выбранные источники.');
+    if(!history) message.push('Поля переноса меняются в карточке: «Настроить поля» → «Применить для команды».');
     if(!write) message.push('Автоматическая отправка новых записей останется выключенной.');
     if(!confirm(message.join('\n\n'))) return;
     await send(op,{origin,group});

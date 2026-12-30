@@ -112,6 +112,15 @@ async function attachTabs(origin,pattern) {
 }
 async function restoreSites() {
   const all = await chrome.storage.local.get(null);
+  const cleanup={};
+  if(all.cardChanges?.some(row=>row.items.photos)) cleanup.cardChanges=CardChanges.history(all.cardChanges);
+  for(const [key,map] of Object.entries(all)) {
+    if(key.startsWith('changeFields:') && map && Object.hasOwn(map,'photos')) {
+      delete map.photos;
+      cleanup[key]=map;
+    }
+  }
+  if(Object.keys(cleanup).length) await chrome.storage.local.set(cleanup);
   for (const [k,v] of Object.entries(all)) {
     if (!k.startsWith('site:') || !v?.config || !TeamMemory.validOrigin(k.slice(5))) continue;
     const match = TeamMemory.match(k.slice(5));
@@ -132,7 +141,12 @@ function ordered(task) {
   return result;
 }
 
-chrome.runtime.onInstalled.addListener(startTeam);
+chrome.runtime.onInstalled.addListener(async()=>{
+  // A rollback can leave a cached revision from a client that did not
+  // understand the extra template fields.
+  await chrome.storage.local.remove('fieldAccess');
+  await startTeam();
+});
 chrome.runtime.onStartup.addListener(startTeam);
 chrome.alarms.onAlarm.addListener(a=>{if(a.name==='team') syncTeam();});
 const teamPage=chrome.runtime.getURL('team.html');
@@ -146,6 +160,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     ['stable','beta'].includes(message.channel) ? check(message.channel) :
     message.op==='checkRelease' ? check() :
     message.op==='showRelease' ? handle(message,sender) :
+    message.op==='mapChanges' && message.share===true ? cloud(()=>handle(message,sender)) :
     sender.url?.split('#')[0]===teamPage ? cloud(()=>settings(message)) : ordered(()=>handle(message,sender));
   task.then(value => reply({ok:true,value}), error => reply({error:error.message}));
   return true;
@@ -170,12 +185,12 @@ async function handle(m, sender) {
   const data = sites[id] || {rows: []};
   if(!popup && data.config && m.op==='mapChanges') {
     if(m.version!==data.config.version) throw Error('Настройки изменились. Обнови вкладку.');
-    const mapping={};
-    for(const field of CardChanges.mappingFields) {
-      const key=m.mapping[field];
-      if(typeof key==='string' && key.length<=150) mapping[field]=key;
-    }
-    return store.set({['changeFields:'+origin]:mapping});
+    const mapping=TeamMemory.changeMap(m.mapping);
+    if(m.share===true) return publishFields(origin,m.version,mapping,m.create===true);
+    const plan=TeamMemory.fieldPlan(await store.get([id,'account','fieldAccess','templates']),origin);
+    if(plan.locked || (plan.owner && !data.fieldsPaused)) throw Error('Поля заданы владельцем.');
+    delete data.changeFields;
+    return store.set({[id]:data,['changeFields:'+origin]:mapping});
   }
   if(!popup && data.config && m.op==='markChange' && CardChanges.copy(data)) {
     const {cardChanges=[]}=await store.get('cardChanges');
@@ -269,6 +284,8 @@ async function handle(m, sender) {
     delete data.source;
     delete data.sources;
     delete data.team;
+    delete data.changeFields;
+    delete data.fieldsPaused;
     await store.set({[id]:data});
     if(pattern) await removeSite(pattern);
     const match = TeamMemory.match(origin);

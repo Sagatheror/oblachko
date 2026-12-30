@@ -137,7 +137,25 @@ internal static class Updater {
     internal static bool CanRestore(string folder,Version version) {
         return version>=new Version("2.0.2") && Beta(folder)!=null && Manifest(folder)>version;
     }
+    internal static readonly Version Previous=new Version("2.0.2");
+    internal static bool CanRollback(string folder) {
+        return Manifest(folder)==new Version("2.1.0") && Beta(folder)==null;
+    }
+    // Both the installer and the host use the same pinned, offline payload.
+    // Callers cannot supply a path, archive, or arbitrary downgrade target.
+    internal static void Rollback(string folder) {
+        if(!CanRollback(folder)) throw new InvalidDataException("Возврат доступен только с 2.1.0 на 2.0.2.");
+        using(var stream=typeof(Updater).Assembly.GetManifestResourceStream("previous.zip")) {
+            if(stream==null) throw new InvalidDataException("Скачайте установщик 2.1.0 для возврата.");
+            var zip=ReadLimited(stream,8*1024*1024);
+            Verify(zip,"9b3bb2883439c3c5b61f41c9367c7bd4d08bf598e933c2ec1129b1e238d4e0e9  previous.zip","previous.zip");
+            ApplyChecked(folder,zip,Previous,false,false,true);
+        }
+    }
     internal static void Apply(string target,byte[] zip,Version expected,bool setup,bool restore=false) {
+        ApplyChecked(target,zip,expected,setup,restore,false);
+    }
+    static void ApplyChecked(string target,byte[] zip,Version expected,bool setup,bool restore,bool rollback) {
         CheckFolder(target);
         var parent=Path.GetDirectoryName(target);
         Directory.CreateDirectory(parent);
@@ -155,7 +173,9 @@ internal static class Updater {
                 return;
             }
             var current=Manifest(target);
-            if(restore) {
+            if(rollback) {
+                if(!CanRollback(target) || version!=Previous || Beta(staging)!=null) throw new InvalidDataException("Проверьте версию для возврата.");
+            } else if(restore) {
                 if(!CanRestore(target,version) || Beta(staging)!=null) throw new InvalidDataException("Разрешён только возврат с беты на стабильную версию.");
             } else if(version<current || (!setup && version==current)) throw new InvalidDataException("Версия на диске уже такая же или новее.");
             Directory.CreateDirectory(backup);
@@ -234,7 +254,12 @@ internal static class Updater {
         var buffer=input.ReadBytes(length);
         if(buffer.Length!=length) throw new InvalidDataException("Неполный запрос.");
         var message=Json.Deserialize<Dictionary<string,string>>(Utf8.GetString(buffer));
-        if(message["op"]=="status") return new {ok=true,version=Manifest(folder).ToString(),restore=true};
+        if(message["op"]=="status") return new {ok=true,version=Manifest(folder).ToString(),restore=true,
+            rollback=CanRollback(folder)?Previous.ToString():null};
+        if(message["op"]=="rollback" && message["version"]==Previous.ToString()) {
+            using(var gate=Lock(folder)) Rollback(folder);
+            return new {ok=true,version=Previous.ToString()};
+        }
         bool restore=message["op"]=="restore";
         if(!restore && message["op"]!="install") throw new InvalidDataException("Неизвестный запрос.");
         var version=VersionOf(message["version"]);

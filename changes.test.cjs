@@ -3,6 +3,8 @@ require('./extension/core.js');
 require('./extension/changes.js');
 const C=CardChanges,a='https://a.example',b='https://b.example',c='https://c.example';
 const copy={sources:[a]};
+assert.deepEqual(C.history([{items:{photos:{}}},{items:{photos:{},width:{after:'1'}}}]),[{items:{width:{after:'1'}}}]);
+assert.deepEqual(C.merge([],a,'001',{photos:{before:'a',after:'b'}}),[]);
 for(const [parts,title] of [
   [[' Облако ','  белое',' малое  '],'Облако белое малое'],
   [['Облако','','малое'],'Облако малое'],

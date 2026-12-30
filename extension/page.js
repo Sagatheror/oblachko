@@ -978,7 +978,7 @@
     chrome.storage.local.get('release').then(({release})=>setRelease(release));
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area==='local' && changes.release) setRelease(changes.release.newValue);
-      if (area === 'local' && (changes.cardChanges || changes['changeFields:'+storeKey.slice(5)] || changes.teamStatus || changes.templates || changes.sharedAliases || changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
+      if (area === 'local' && (changes.cardChanges || changes.fieldAccess || changes['changeFields:'+storeKey.slice(5)] || changes.teamStatus || changes.templates || changes.sharedAliases || changes.sharedEntries || Object.keys(changes).some(k=>k.startsWith('site:')))) refresh();
     });
     refresh().then(start);
   }

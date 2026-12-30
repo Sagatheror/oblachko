@@ -51,6 +51,25 @@
   }
   // Only accept the simple selectors produced by identify() in page.js.
   const selector=/^[a-z][\w-]*(?:\.(?:[\w\u0080-\uFFFF-]|\\[a-f0-9]{1,6} |\\[^\r\n])+|\[(?:name|data-testid|id|aria-label|placeholder|title|type)="(?:[^"\\\r\n]|\\[^\r\n])+"\])?$/;
+  // The shared template contains only field identifiers or explicit skips.
+  // An empty map deliberately restores automatic detection.
+  function changeMap(input) {
+    if(!input || typeof input!=='object' || Array.isArray(input)) throw Error('Проверь поля переноса.');
+    const result={},titles=new Set();
+    for(const field of ['title','title2','title3','description','length','width','height']) {
+      if(!Object.hasOwn(input,field)) continue;
+      const key=input[field];
+      if(key!=='-' && (typeof key!=='string' || key.length>150 || !/^(?:name|id):[^\x00-\x1f\x7f]+$/u.test(key) ||
+        /password|passcode|secret|token|cc-|one-time|credit.card|cvv|cvc|парол|login|mail|phone|телефон|адрес|address|auth|user/i.test(key)))
+        throw Error('Проверь идентификатор поля.');
+      if(field.startsWith('title') && key!=='-') {
+        if(titles.has(key)) throw Error('Выбери разные части названия.');
+        titles.add(key);
+      }
+      result[field]=key;
+    }
+    return result;
+  }
   function template(t) {
     const {origin,source,group,config}=t;
     const seed=t.seedV2??t.seed;
@@ -66,6 +85,7 @@
     }
     const list=group==='copy'?[...new Set(sources)]:[];
     const result={origin,source:list[0]||'',sources:list,group,config:{path,version,supplier,markup,code,save}};
+    if(t.changeFields) result.changeFields=changeMap(t.changeFields);
     if(seed) {
       const name=n=>validText(n,150) && n;
       if(!Array.isArray(seed.rows) || !Array.isArray(seed.cards) ||
@@ -201,6 +221,19 @@
   function groupOf(data) {
     return data?.team?.group ?? (M.sources(data).length ? 'copy' : 'original');
   }
+  function fieldPlan(all,origin) {
+    const data=all['site:'+origin],uid=all.account?.uid,group=groupOf(data);
+    const connected=!!(uid && data?.config && group && (!data.team || data.team.uid===uid));
+    const owner=!!(connected && all.fieldAccess?.uid===uid && all.fieldAccess.owner);
+    const template=connected && all.templates?.find(t=>t.origin===origin);
+    // Sites configured locally can still receive the additional fields in
+    // read-only mode without replacing their base selectors or sources.
+    const compatible=template && template.group===group && template.config.path===data.config.path;
+    const shared=connected && (data.autoTemplate?data.changeFields:
+      data.fieldsPaused?data.changeFields:compatible?template.changeFields:data.changeFields);
+    return {owner,create:owner && !template,locked:!!shared && !data.fieldsPaused && !owner,
+      mapping:shared||all['changeFields:'+origin]||{}};
+  }
   function originals(all,data,team) {
     const selected=M.sources(data);
     const shared=groupOf(data)==='copy' && team;
@@ -237,7 +270,10 @@
     site.sources=M.sources(t);
     site.source=site.sources[0]||'';
     site.autoTemplate=true;
+    delete site.fieldsPaused;
     site.templateAt=Date.now();
+    if(t.changeFields) site.changeFields=changeMap(t.changeFields);
+    else delete site.changeFields;
   }
   function follow(site,previous,next,uid) {
     if(!site?.config || !site.team?.group || site.team.uid!==uid || !next || site.autoTemplate===false) return false;
@@ -245,7 +281,11 @@
     const key=formKey(site);
     if(!site.autoTemplate && key!==formKey(previous) && key!==formKey(next)) return false;
     if(key===formKey(next)) {
-      if(site.autoTemplate) return false;
+      if(site.autoTemplate && JSON.stringify(site.changeFields)===JSON.stringify(next.changeFields)) return false;
+      // Field-only updates must not reset the base form or its pending writes.
+      if(next.changeFields) site.changeFields=changeMap(next.changeFields);
+      else delete site.changeFields;
+      site.templateAt=Date.now();
       site.autoTemplate=true;
       return true;
     }
@@ -285,5 +325,5 @@
       vendors:[...vendors.values()].sort((a,b)=>b.warnings-a.warnings).slice(0,5)};
   }
   globalThis.TeamMemory={validate,entry,alias,aliases,merge,index,groups,groupOf,view,originals,template,snapshot,validOrigin,match,
-    formKey,applyTemplate,follow,dashboard,cityMatch,parentSites,siteOrigin,serializeTemplate};
+    formKey,applyTemplate,follow,dashboard,cityMatch,parentSites,siteOrigin,serializeTemplate,changeMap,fieldPlan};
 })();

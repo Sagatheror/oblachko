@@ -14,13 +14,16 @@ async function browser() {
   // public ZIP and use its actual helper and GitHub release check.
   const manifest=path.join(target,'manifest.json');
   const prior=process.env.OBL_PREVIOUS;
+  const rollbackOnly=process.argv.includes('--rollback');
   const release=process.env.OBL_RELEASE||'1.8.0';
   const previousVersion=process.env.OBL_PREVIOUS_VERSION||'1.8.0';
   let helper=setup;
   if(prior) {
     const previous=path.resolve(prior);
-    fs.rmSync(target,{recursive:true});
-    exec('tar',['-xf',path.join(previous,`oblachko-${previousVersion}.zip`),'-C',root,'extension']);
+    if(!rollbackOnly) {
+      fs.rmSync(target,{recursive:true});
+      exec('tar',['-xf',path.join(previous,`oblachko-${previousVersion}.zip`),'-C',root,'extension']);
+    }
     helper=path.join(previous,`Oblachko-Setup-${previousVersion}.exe`);
   } else {
     const old=JSON.parse(fs.readFileSync(manifest,'utf8'));
@@ -49,24 +52,25 @@ async function browser() {
     await p.goto(url);
     const status=await p.evaluate(()=>chrome.runtime.sendNativeMessage('ru.oblachko.update.'+chrome.runtime.id,{op:'status'}));
     assert.equal(status.ok,true);
-    assert.equal(status.version,prior?previousVersion:'1.5.0');
+    assert.equal(status.version,rollbackOnly?version:prior?previousVersion:'1.5.0');
     console.log('Native messaging connected');
-    const betaUpgrade=prior && previousVersion==='2.0.103' && release==='2.0.104';
-    if(betaUpgrade) await p.evaluate(()=>chrome.storage.local.set({
+    const upgrade=prior && release==='2.1.0';
+    if(upgrade) await p.evaluate(()=>chrome.storage.local.set({
       'changeFields:https://example.org':{title:'name:f_Name'},
-      cardChanges:[{code:'001',origin:'https://example.org',items:{title:{before:'Было',after:'Стало',done:[]}}}]
+      cardChanges:[{code:'001',origin:'https://example.org',items:{title:{before:'Было',after:'Стало',done:[]},photos:{after:'old.png',done:[]}}}]
     }));
     await p.evaluate(async version=>{
       await chrome.storage.local.set({'site:https://example.org':{rows:[{name:'Test',list:[30]}],source:'https://test.example'},
         ...(version?{release:{version,checked:Date.now()}}:{})});
     },prior?null:release);
+    if(rollbackOnly) return await checkRollback(p);
     await p.reload();
     if(process.env.OBL_CHANNEL) await p.selectOption('#channel',process.env.OBL_CHANNEL);
     else if(prior) await p.click('#check');
     await p.locator('#install').waitFor();
-    if(betaUpgrade) {
-      assert.equal(await p.inputValue('#channel'),'beta');
-      assert.match(await p.innerText('#title'),/2\.1\.0 Beta 4/);
+    if(upgrade) {
+      assert.equal(await p.inputValue('#channel'),'stable');
+      assert.match(await p.innerText('#title'),/2\.1\.0/);
     }
     assert(await p.locator('#setup').isHidden());
     const closed=p.waitForEvent('close',{timeout:60000});
@@ -78,22 +82,49 @@ async function browser() {
     const next=await ctx.newPage();
     await next.goto(url);
     assert.equal(await next.evaluate(()=>chrome.runtime.getManifest().version),release);
-    if(betaUpgrade) {
+    if(upgrade) {
+      await next.waitForFunction(async()=>!(await chrome.storage.local.get('cardChanges')).cardChanges[0].items.photos);
       const state=await next.evaluate(()=>chrome.storage.local.get(['cardChanges','changeFields:https://example.org','release']));
       assert.equal(state.cardChanges[0].items.title.after,'Стало');
       assert.equal(state['changeFields:https://example.org'].title,'name:f_Name');
-      assert.equal(state.release.channel,'beta');
+      assert.equal(state.release.channel,'stable');
     }
     assert.deepEqual(await next.evaluate(async()=>(await chrome.storage.local.get('site:https://example.org'))['site:https://example.org']),
       {rows:[{name:'Test',list:[30]}],source:'https://test.example'});
     console.log('GitHub ZIP, automatic restart and storage preservation passed:',release);
+    if(upgrade) await checkRollback(next);
+    async function checkRollback(next) {
+      await next.click('#recovery summary');
+      await next.waitForSelector('#recoverySetup:visible');
+      assert.match(await next.getAttribute('#recoverySetup','href'),/Setup-2\.1\.0\.exe/);
+      assert(await next.isHidden('#rollback'));
+      exec(test,['register',root,setup]);
+      await next.goto(url+'?new-helper');
+      await next.click('#recovery summary');
+      await next.waitForSelector('#rollback:visible');
+      next.once('dialog',d=>d.dismiss());
+      await next.click('#rollback');
+      assert.equal(JSON.parse(fs.readFileSync(manifest)).version,release);
+      next.once('dialog',d=>d.accept());
+      const rolled=next.waitForEvent('close',{timeout:15000});
+      await next.click('#rollback',{noWaitAfter:true}).catch(e=>{if(!next.isClosed())throw e;});
+      await rolled;
+      const restored=await ctx.newPage();
+      await restored.goto(url);
+      assert.equal(await restored.evaluate(()=>chrome.runtime.getManifest().version),'2.0.2');
+      const data=await restored.evaluate(()=>chrome.storage.local.get(null));
+      assert.equal(data.cardChanges[0].items.title.after,'Стало');
+      assert.equal(data['changeFields:https://example.org'].title,'name:f_Name');
+      assert.deepEqual(data['site:https://example.org'].rows,[{name:'Test',list:[30]}]);
+      console.log('Older helper fallback, cancel, explicit rollback to 2.0.2 and storage passed');
+    }
   } finally { await ctx.close(); }
 }
 async function run() {
   exec(csc,['/nologo','/codepage:65001','/out:'+test,'/main:Tests','/resource:'+zip+',release.zip','/r:System.Web.Extensions.dll',
     '/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
     ...['Setup.cs','Updater.cs','Tests.cs'].map(f=>path.join(__dirname,f))],{stdio:'inherit'});
-  exec(test,['test',root,zip],{stdio:'inherit'});
+  exec(test,['test',root,zip,setup],{stdio:'inherit'});
   if(process.argv.includes('--preview')) exec(test,['preview',base,path.resolve(__dirname,'../extension')],{stdio:'inherit'});
   if(process.argv.includes('--browser')) await browser();
 }

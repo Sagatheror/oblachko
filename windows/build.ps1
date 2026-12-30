@@ -1,4 +1,4 @@
-param([string]$OutputDir = (Split-Path $PSScriptRoot -Parent))
+param([string]$OutputDir = (Split-Path $PSScriptRoot -Parent), [string]$PreviousZip)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content (Join-Path $root 'extension\manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
@@ -16,8 +16,18 @@ try {
     }
 } finally { $archive.Dispose() }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exe" "/resource:$zip,release.zip" /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Setup.cs"
-if ($LASTEXITCODE) { throw 'Compilation failed' }
+$download = !$PreviousZip
+if ($download) { $PreviousZip = [IO.Path]::GetTempFileName() }
+try {
+    if ($download) {
+        Invoke-WebRequest -UseBasicParsing 'https://github.com/Sagatheror/oblachko/releases/download/v2.0.2/oblachko-2.0.2.zip?download=1' -OutFile $PreviousZip
+    }
+    if ((Get-FileHash $PreviousZip -Algorithm SHA256).Hash -ne '9b3bb2883439c3c5b61f41c9367c7bd4d08bf598e933c2ec1129b1e238d4e0e9') { throw 'Invalid recovery archive' }
+    & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exe" "/resource:$zip,release.zip" "/resource:$PreviousZip,previous.zip" /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Setup.cs"
+    if ($LASTEXITCODE) { throw 'Compilation failed' }
+} finally {
+    if ($download) { Remove-Item -LiteralPath $PreviousZip }
+}
 $lines = foreach ($file in @($zip,$exe)) {
     (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + (Split-Path $file -Leaf)
 }

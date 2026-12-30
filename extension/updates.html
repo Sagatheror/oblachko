@@ -10,6 +10,10 @@
   #install,#setup{background:#12675f;color:white}
   #setup{display:inline-block;text-decoration:none;padding:12px;border-radius:10px;font:600 14px "Segoe UI"}
   #error{color:#a53627} button:disabled{opacity:.65;cursor:progress}
+  #recovery{margin:18px 0;padding:14px 18px;border:1px solid #d5e4e6;background:#ffffffa8;border-radius:16px}
+  #recovery summary{cursor:pointer;color:#28576a;font-weight:600}
+  #recovery p:last-child{margin:12px 0 0;font-size:13px}
+  #recoverySetup{font-weight:600}
   a{color:#10665e} [hidden]{display:none!important}
 </style>
 <main>
@@ -33,6 +37,14 @@
     <button id="install" hidden>Обновить и перезапустить расширение</button>
     <button id="check">Проверить ещё раз</button>
   </section>
+  <details id="recovery" hidden>
+    <summary>Вернуться к стабильной версии 2.0.2</summary>
+    <p>Сохрани открытые карточки. Версия изменится для всех профилей, подключённых к этой папке. История и настройки сохранятся. Память изменений снова станет доступна при обновлении до 2.1.0.</p>
+    <p id="recoveryHelp"></p>
+    <button id="rollback" hidden>Вернуть 2.0.2 и перезапустить</button>
+    <a id="recoverySetup" hidden>Скачать установщик 2.1.0 с кнопкой возврата</a>
+    <p><a id="previousZip">Архив 2.0.2 для ручного возврата</a></p>
+  </details>
   <p>Проверка идёт через GitHub Releases. Не удаляй расширение: история, коды и настройки останутся в прежнем профиле. После перезапуска обнови рабочие вкладки.</p>
 </main>
 <script src="releases.js"></script>

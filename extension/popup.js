@@ -132,8 +132,8 @@ function history(all,origin,data,group) {
   }
 }
 function transfers(all) {
-  const list=all.cardChanges||[];
-  $('transferHint').textContent=list.length?`Карточек в этом профиле: ${list.length}`:'Название, описание, габариты и фото';
+  const list=CardChanges.history(all.cardChanges);
+  $('transferHint').textContent=list.length?`Карточек в этом профиле: ${list.length}`:'Название, описание и габариты';
   $('changeList').replaceChildren();
   for(const row of list) {
     const line=document.createElement('p'),title=document.createElement('b');

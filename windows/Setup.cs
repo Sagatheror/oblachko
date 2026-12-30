@@ -12,6 +12,7 @@ internal sealed class Setup : Form {
     readonly Label state = new Label();
     readonly Button install = new Button();
     readonly Button remove = new Button();
+    readonly Button rollback = new Button();
     readonly byte[] package;
     readonly Version version;
     readonly string beta;
@@ -77,7 +78,7 @@ internal sealed class Setup : Form {
         FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;
         Font=new Font("Segoe UI",10);
-        ClientSize=new Size(620,367);
+        ClientSize=new Size(620,414);
         BackColor=Color.White;
         ForeColor=Color.FromArgb(25,47,71);
         LabelAt("Облачко  "+(beta??version.ToString()),20,45,true);
@@ -94,7 +95,10 @@ internal sealed class Setup : Form {
         install.ForeColor=Color.White;
         remove.SetBounds(24,301,215,43);
         remove.Text="Удалить помощник";
-        Controls.AddRange(new Control[]{paths,browse,state,install,remove});
+        rollback.SetBounds(24,355,569,39);
+        rollback.Text="Вернуться к предыдущей стабильной версии 2.0.2";
+        rollback.Click+=delegate { Change(false,true); };
+        Controls.AddRange(new Control[]{paths,browse,state,install,remove,rollback});
         browse.Click+=delegate {
             using(var dlg=new FolderBrowserDialog {Description="Выберите прежнюю папку extension с manifest.json",ShowNewFolderButton=false}) {
                 if(dlg.ShowDialog()!=DialogResult.OK) return;
@@ -116,6 +120,7 @@ internal sealed class Setup : Form {
         install.Enabled=false;
         restore=false;
         remove.Visible=false;
+        rollback.Visible=false;
         try {
             Updater.CheckFolder(folder);
             remove.Visible=File.Exists(Path.Combine(Helper(folder),"host.json"));
@@ -124,6 +129,7 @@ internal sealed class Setup : Form {
                 install.Text="Установить";
             } else {
                 var current=Updater.Manifest(folder);
+                rollback.Visible=version==current && Updater.CanRollback(folder);
                 restore=beta==null && Updater.CanRestore(folder,version);
                 if(current>version && !restore) throw new InvalidOperationException("Установлена более новая версия. Скачайте последний установщик.");
                 state.Text="В папке версия "+(Updater.Beta(folder)??current.ToString())+". Файлы расширения будут заменены. История и настройки останутся в прежнем профиле. Сохраните открытые карточки.";
@@ -132,7 +138,7 @@ internal sealed class Setup : Form {
             install.Enabled=true;
         } catch { state.Text="Выберите действующую папку extension с manifest.json. Если установлена более новая версия, скачайте последний установщик."; }
     }
-    void Change(bool uninstall) {
+    void Change(bool uninstall,bool previous=false) {
         var folder=(string)paths.SelectedItem;
         try {
             if(uninstall) {
@@ -142,9 +148,16 @@ internal sealed class Setup : Form {
                 return;
             }
             bool existing=File.Exists(Path.Combine(folder,"manifest.json"));
+            if(previous && MessageBox.Show("Сохраните открытые карточки. Вернуть 2.0.2 для всех профилей этой папки? Память изменений будет недоступна до обновления. Данные профиля сохранятся.",TitleText,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
             using(var gate=Updater.Lock(folder)) {
-                Updater.Apply(folder,package,version,true,restore);
+                if(previous) Updater.Rollback(folder);
+                else Updater.Apply(folder,package,version,true,restore);
                 Updater.Register(folder,Updater.Home,Application.ExecutablePath);
+            }
+            if(previous) {
+                MessageBox.Show("Версия 2.0.2 восстановлена. Перезагрузите «Облачко» в browser://extensions и обновите рабочие вкладки.",TitleText);
+                Close();
+                return;
             }
             string message=existing?
                 "Откройте browser://extensions и один раз перезагрузите «Облачко». Если браузер запросит доступ к помощнику, подтвердите его. Обновите рабочие вкладки.":

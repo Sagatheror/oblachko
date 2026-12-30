@@ -9,7 +9,35 @@ async function helper(op,version) {
 }
 function busy(active) {
   $('channel').disabled=$('check').disabled=$('install').disabled=active;
+  $('recovery').inert=active;
   $('setup').inert=active;
+}
+function recovery(windows,status,local) {
+  const previous='2.0.2';
+  $('recovery').hidden=current!=='2.1.0' || Releases.installedBeta;
+  if($('recovery').hidden) return;
+  const ready=local===previous;
+  const automatic=windows && status?.rollback===previous && status.version===current && local===current;
+  $('previousZip').href=`${Releases.site}/download/v${previous}/oblachko-${previous}.zip?download=1`;
+  $('recoverySetup').href=`${Releases.site}/download/v${current}/Oblachko-Setup-${current}.exe?download=1`;
+  $('recoverySetup').hidden=!windows || ready || automatic;
+  $('rollback').hidden=!ready && !automatic;
+  $('recoveryHelp').textContent=ready?'Версия 2.0.2 уже в папке. Перезапусти расширение.':
+    automatic?'Помощник восстановит проверенную копию 2.0.2 без подключения к сети.':
+    windows?'Запусти установщик 2.1.0, выбери прежнюю папку extension и нажми «Вернуться к предыдущей стабильной версии 2.0.2». Затем перезагрузи Облачко в browser://extensions.':
+    'Замени файлы из папки extension в прежней папке расширения и перезагрузи его в браузере.';
+  $('rollback').onclick=async()=>{
+    if((!ready && !automatic) || !confirm('Вернуться на 2.0.2 во всех профилях этой папки? Сохрани открытые карточки перед возвратом.')) return;
+    busy(true);
+    fail('');
+    try {
+      if(automatic && (await helper('rollback',previous)).version!==previous) throw Error('Проверь версию на диске.');
+      if(await Releases.localVersion()!==previous) throw Error('Проверь папку расширения.');
+      chrome.runtime.reload();
+    } catch(e) {
+      fail('Не удалось завершить возврат. '+e.message+' Проверь версию ещё раз.');
+    } finally {busy(false);}
+  };
 }
 function fail(message) {
   $('error').textContent=message;
@@ -30,6 +58,7 @@ async function render() {
   const windows=(await chrome.runtime.getPlatformInfo()).os==='win';
   const status=windows && !ready ? await helper('status').catch(()=>null) : null;
   const disk=status?.version;
+  recovery(windows,status,local);
   const automatic=!!offer && !!disk && disk===local && (Releases.newer(offer.version,disk) ||
     (offer.restore && status.restore && disk===current));
   $('title').textContent = offer ? (offer.restore?'Возврат на ':'Доступна версия ')+offer.label : 'Обновления';

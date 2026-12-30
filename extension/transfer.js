@@ -8,7 +8,6 @@
     height:/^(height|vysota|visota|высота)$/i
   };
   const textFields=Object.keys(aliases);
-  const images=/photo|foto|image|picture|gallery|kartink|фото|изображ|галере/i;
   const simple=s=>s.replace(/^f_/i,'').replace(/[\s_-]/g,'').replace(/(?:мм|см|mm|cm)$/i,'');
   // Reading input.labels[0] for every input repeatedly walks the document in
   // Chromium. Index explicit labels once and handle wrapping labels locally.
@@ -49,7 +48,6 @@
     const choices=new Map(), auto={};
     const index=indexLabels(form);
     for(const el of form.querySelectorAll(controlSelector)) {
-      if(el.type==='file' || el.type==='checkbox') index(el);
       if(!safe(el) || el.disabled || el.readOnly || [config.code,config.markup,config.supplier].some(s=>el.matches(s))) continue;
       const key=el.name?'name:'+el.name:el.id?'id:'+el.id:'';
       if(!key || key.length>150 || /login|mail|phone|телефон|адрес|address|auth|user|парол/i.test(key)) continue;
@@ -89,32 +87,6 @@
     }
     return {parts,text:selected.size?C.titleText(parts):undefined};
   }
-  function photos(form,selected) {
-    const uploads=[...form.querySelectorAll('input[type=file]')];
-    const available=uploads.map(el=>el.name||el.id).filter(Boolean);
-    const parts=[];
-    let active=false;
-    for(const el of uploads) {
-      const key=el.name||el.id;
-      if(selected?selected!==key:!images.test(key+' '+label(el)) && !el.accept.includes('image/')) continue;
-      active=true;
-      for(const file of el.files) parts.push(`Выбран: ${file.name} (${file.size} Б)`);
-    }
-    for(const el of form.querySelectorAll('img[src],input[type=checkbox]')) {
-      const box=el.closest('[data-gallery],.gallery,.photos,.nc-field,.form-group,fieldset,tr');
-      const hint=[el.id,el.name,el.className,box?.id,box?.className,box?.getAttribute('data-gallery'),
-        box?.querySelector('input[type=file]')?.name].join(' ');
-      if(!images.test(hint) && !box?.hasAttribute('data-gallery') && !(selected && hint.includes(selected))) continue;
-      active=true;
-      if(el.matches('input')) {
-        if(el.checked && /del|remove|удал/i.test(hint+' '+label(el))) parts.push('Удаление: '+(el.name||label(el)));
-      } else if(/^https?:/.test(el.src)) {
-        const name=new URL(el.src).pathname.split('/').pop();
-        if(name) parts.push(name.slice(-180));
-      }
-    }
-    return {available,value:active?parts.join('\n'):undefined};
-  }
   globalThis.createTransfer=({node,button,safe,refresh,focusControl})=>{
     let initial,settings=false,notice='',cache,revision=0,bindings;
     const expanded=new Set();
@@ -147,14 +119,16 @@
       return bindings;
     }
     function load(all,site) {
-      const list=all.cardChanges||[],mapping=all['changeFields:'+site]||{};
-      const signature=JSON.stringify([site,mapping,list.map(row=>[row.id,Object.values(row.items).map(item=>item.done)])]);
+      const data=all['site:'+site],list=C.history(all.cardChanges);
+      const {owner,locked,create,mapping}=TeamMemory.fieldPlan(all,site);
+      const published=owner && !!all.templates?.find(t=>t.origin===site)?.changeFields;
+      const signature=JSON.stringify([site,mapping,owner,locked,create,published,list.map(row=>[row.id,Object.values(row.items).map(item=>item.done)])]);
       if(cache?.signature!==signature) revision++;
-      cache={list,mapping,site,signature};
+      cache={list,mapping,site,signature,owner,locked,create,published};
     }
     function inspect(state,data) {
       if(!cache || !state.form || document.readyState==='loading') return;
-      const {form,code}=state,{site,mapping,list}=cache;
+      const {form,code}=state,{site,mapping,list,owner,locked,create,published}=cache;
       const copy=C.copy(data);
       const context=JSON.stringify([site,location.pathname,location.search,copy,data.config.version,mapping]);
       if(initial?.form!==form || initial.context!==context) {
@@ -167,16 +141,13 @@
       }
       const {choices,auto}=resolve(form,data.config);
       const title=titleOf({choices,auto},mapping);
-      // Photos are confirmed manually on copies; only the mapping UI needs
-      // their controls. On originals keep taking a live snapshot, including on save.
-      const photo=copy && !settings?{available:[]}:photos(form,mapping.photos);
       const values={},tooLong=[];
       for(const field of C.fields) {
         const key=mapping[field]??auto[field];
         if(field!=='title' && key==='-') continue;
         const el=choices.get(key);
-        const value=field==='title'?title.text:field==='photos'?photo.value:el?valueOf(el):undefined;
-        if(value===undefined && !(field==='photos' && field in initial.values)) continue;
+        const value=field==='title'?title.text:el?valueOf(el):undefined;
+        if(value===undefined) continue;
         if(value?.length>32000 || /data:image\/[^;]+;base64,/i.test(value)) {tooLong.push(field);continue;}
         values[field]=value??'';
         if(!(field in initial.values)) {
@@ -185,7 +156,7 @@
         }
       }
       const rows=C.matching(list,data,site,code);
-      const matches=(field,item)=>field!=='photos' && values[field]===(field==='title'?MarkupMemory.clean(item.after):item.after);
+      const matches=(field,item)=>values[field]===(field==='title'?MarkupMemory.clean(item.after):item.after);
       const entries=rows.flatMap(row=>Object.entries(row.items).map(([field,item])=>({
         field,id:row.id,item,match:matches(field,item),done:C.done(item,site)
       })));
@@ -194,7 +165,7 @@
       const titles=pending.filter(e=>e.field==='title');
       const compact=copy && entries.length>0 && !pending.length && !notice && !title.warning && !tooLong.length;
       const key=JSON.stringify([revision,settings,notice,title.warning,title.parts,Object.keys(values),tooLong,entries.map(e=>e.match)]);
-      return {site,copy,choices,auto,photo,title,values,tooLong,entries,rows,pending,active,titles,key,compact,settings,
+      return {site,copy,choices,auto,owner,locked,create,published,title,values,tooLong,entries,rows,pending,active,titles,key,compact,settings,
         mapping,version:data.config.version,code,creating:state.creating};
     }
     function save(info) {
@@ -228,7 +199,10 @@
       refresh();
     }
     function configure(parent,info) {
-      node('div',parent,'Настрой до редактирования. После применения текущие значения станут исходными. Настройки действуют на этом сайте.','note');
+      node('div',parent,'Настрой до редактирования. После применения текущие значения станут исходными.','note');
+      if(info.owner) node('div',parent,info.create?
+        'Будет создан шаблон команды: сайт, путь формы, поля, кнопка сохранения и источники.':
+        'Выбор полей обновится у команды при синхронизации. Значения из карточки останутся в этом профиле.','note');
       const selects={};
       node('div',parent,'Название собирается по порядку. Пустые части пропускаются.','note');
       const mapping=()=>Object.fromEntries(Object.entries(selects).filter(([,el])=>el.value).map(([field,el])=>[field,el.value]));
@@ -243,10 +217,9 @@
         const labelEl=node('label',parent,index<0?C.labels[field]:`Название ${index+1}`,'mapping');
         const select=selects[field]=node('select',labelEl);
         const add=(key,text)=>{node('option',select,text).value=key;};
-        add('','Авто · '+(field==='photos'?(field in info.values?'найдено':'нет'):info.auto[field]?.split(':').slice(1).join(':')||'нет'));
+        add('','Авто · '+(info.auto[field]?.split(':').slice(1).join(':')||'нет'));
         add('-','Пропустить');
-        if(field==='photos') for(const name of new Set(info.photo.available)) add(name,name);
-        else for(const [key,el] of info.choices) add(key,[label(el),key.slice(key.indexOf(':')+1)].filter(Boolean).join(' · '));
+        for(const [key,el] of info.choices) add(key,[label(el),key.slice(key.indexOf(':')+1)].filter(Boolean).join(' · '));
         const saved=info.mapping[field]||'';
         if(saved && ![...select.options].some(o=>o.value===saved)) add(saved,'Нет на форме · '+saved);
         select.value=saved;
@@ -256,9 +229,12 @@
           showTitle();
         }
       }
-      button(parent,'Применить поля',e=>{
-        if(!e.isTrusted) return;
-        if(showTitle()) send({op:'mapChanges',version:info.version,mapping:mapping()});
+      button(parent,info.owner?'Применить для команды':'Применить поля',async e=>{
+        if(!e.isTrusted || !showTitle()) return;
+        const btn=e.currentTarget;
+        btn.disabled=true;
+        await send({op:'mapChanges',version:info.version,mapping:mapping(),share:!!info.owner,create:!!info.create});
+        btn.disabled=false;
       },'primary');
     }
     function copyButton(parent,label,text) {
@@ -352,13 +328,13 @@
     function render(parent,info) {
       if(!info) return;
       const box=node('div',parent,null,'transfer');
-      node('b',box,'Память изменений · Бета');
+      node('b',box,'Память изменений');
       node('div',box,info.copy?`К переносу: ${info.pending.length} · 1С ${info.code||'—'}`:
         'При сохранении сравню: '+(Object.keys(info.values).map(k=>C.labels[k]).join(', ')||'поля не найдены'),'note');
       if(notice) node('div',box,notice,'note');
       if(info.title.warning) node('div',box,info.title.warning,'note');
       else if(!settings && !info.pending.length && 'title' in info.values) node('div',box,'Название: '+(info.values.title||'пусто'),'note');
-      if(info.tooLong.length) node('div',box,'Пропущено: большой текст или встроенное фото · '+info.tooLong.map(k=>C.labels[k]).join(', '),'note');
+      if(info.tooLong.length) node('div',box,'Пропущено: большой текст или встроенные данные · '+info.tooLong.map(k=>C.labels[k]).join(', '),'note');
       const checked=info.pending.length?info.entries.filter(e=>e.done || e.match):[];
       const visible=info.entries.filter(e=>!info.titles.includes(e) && !checked.includes(e));
       renderRows(box,info,visible);
@@ -370,9 +346,13 @@
         };
       }
       if(info.copy && info.active.length) node('div',box,'Совпадения отмечу при сохранении. «Готово вручную» оставит свой вариант.','note');
-      button(box,settings?'Закрыть настройку':'Настроить поля',()=>{settings=!settings;refresh();});
-      if(settings) configure(box,info);
-      node('div',box,'Только в этом профиле · без отправки в Firebase','note');
+      if(info.locked) node('div',box,'Поля настроены владельцем','note');
+      else {
+        if(info.published && !settings) node('div',box,'✓ Поля сохранены для команды','note');
+        button(box,settings?'Закрыть настройку':'Настроить поля',()=>{settings=!settings;refresh();});
+        if(settings) configure(box,info);
+      }
+      node('div',box,'История изменений только в этом профиле','note');
     }
     function renderRows(box,info,list) {
       for(const row of info.rows) {
@@ -381,7 +361,7 @@
         node('div',box,new URL(row.origin).host+' · '+new Date(row.at).toLocaleString('ru'),'note');
         for(const {field,item,done,match,id} of entries) {
           const part=node('details',box,null,'change');
-          const status=!info.copy?'изменено':done?'✓ готово':match?'✓ совпадает':field==='photos'?'сверь вручную':
+          const status=!info.copy?'изменено':done?'✓ готово':match?'✓ совпадает':
             field in info.values?'перенести':'поле не найдено';
           node('summary',part,C.labels[field]+' · '+status);
           const key=id+field;
@@ -394,7 +374,7 @@
           }
           if(!info.copy) continue;
           const rowButtons=node('div',part,null,'actions');
-          if(field!=='photos' && item.after) copyButton(rowButtons,'Копировать',item.after);
+          if(item.after) copyButton(rowButtons,'Копировать',item.after);
           if(field==='title' && item.parts?.filter(p=>p!==null).length>1) {
             item.parts.forEach((text,i)=>{
               if(text===null) return;

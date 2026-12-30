@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
 using System.Windows.Forms;
 
 // Separate entry point compiled only for tests, never included in the installer.
@@ -70,7 +71,17 @@ class Tests {
         Updater.Apply(target,zip,version,false);
         Check(File.ReadAllText(marker)=="keep" && File.ReadAllText(field)!="previous","Unexpected file replacement");
         Reject(()=>Updater.Apply(target,zip,version,false));
+        if(Updater.CanRollback(target)) {
+            // Exercise the real compiled installer including its bundled archive.
+            var updater=Assembly.LoadFile(args[3]).GetType("Updater",true);
+            updater.GetMethod("Rollback",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{target});
+            Check(Updater.Manifest(target)==Updater.Previous && Updater.Beta(target)==null,"Unexpected rollback version");
+            Check(File.ReadAllText(marker)=="keep","Unrelated file changed");
+            Reject(()=>Updater.Rollback(target));
+            Updater.Apply(target,zip,version,false);
+        }
         File.WriteAllText(manifest,current.Replace(version.ToString(),"3.0.0"));
+        Reject(()=>Updater.Rollback(target));
         Reject(()=>Updater.Apply(target,zip,version,false));
         if(Updater.Beta(target)==null) {
             Reject(()=>Updater.Apply(target,zip,version,false,true));
