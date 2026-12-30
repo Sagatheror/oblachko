@@ -1179,6 +1179,73 @@ async function exercise(ctx,popup) {
   await until(async()=>(await changes())[0].items.title.done.includes(replica));
   assert.deepEqual((await changes())[0].items.description.done,[]);
   console.log('New original, empty series, named and labelled model fields and true differences passed');
+  // A page title for SEO and a product name may both look like title inputs.
+  // Editors serialize identical HTML differently on the two sites.
+  const html='<p> <strong>Характеристики</strong></p><p>Материал: металл<br>Размеры: 700×500×885 мм<br><br></p>';
+  const formatted='<p><strong>Характеристики</strong></p>\n<p>Материал:&nbsp;металл<br />Размеры: 700×500×885 мм<br/><br /></p>';
+  await original.goto(fresh+'/netcat/add.php?transfer');
+  await until(async()=>(await text(original)).includes('Обучение'));
+  await original.fill('[name=f_ItemID]','T0010');
+  await original.fill('[name=f_Name]','Садовая фигура');
+  await original.fill('[name=f_Name3]','Белый медведь');
+  await original.fill('textarea',html);
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].code==='T0010');
+  await target.goto(replica+'/netcat/message.php?transfer-model');
+  await target.evaluate(formatted=>{
+    const form=document.querySelector('form');
+    form.insertAdjacentHTML('beforeend','<label>SEO Title<input name="f_Title" value="Заголовок страницы"></label>');
+    form.querySelector('[name=f_Name]').setAttribute('aria-label','Название товара');
+    form.querySelector('[name=f_Name]').value='Садовая фигура';
+    form.querySelector('[name=f_Model]').value='Белый медведь';
+    form.querySelector('textarea').value=formatted;
+  },formatted);
+  await target.fill('[name=f_ItemID]','T0010');
+  await until(async()=>(await text(target)).includes('Поля совпадают'));
+  assert.doesNotMatch(await text(target),/Изменено название|Описание · перенести/);
+  await target.evaluate(()=>{
+    const form=document.querySelector('form');
+    form.querySelector('label').remove();
+    form.insertAdjacentHTML('beforeend','<input name="f_Title" value="Заголовок страницы">');
+    form.querySelector('[name=f_Name]').removeAttribute('aria-label');
+    form.querySelector('[name=f_Name]').readOnly=true;
+    form.querySelector('[name=f_Title]').value='Другая строка';
+  });
+  assert.ok((await mapSite(replica,connected,{title:'name:f_Title',title2:'name:f_Seria',title3:'name:f_Model'})).ok);
+  await until(async()=>(await text(target)).includes('Название · часть 1'));
+  await clickCloudButton(target,'Полное название и части');
+  await until(async()=>(await text(target)).includes('1. f_Title: Другая строка'));
+  assert.ok((await mapSite(replica,connected,{})).ok);
+  await until(async()=>(await text(target)).includes('Поля совпадают'));
+  await target.evaluate(()=>document.querySelector('[name=f_Name]').readOnly=false);
+  await target.fill('[name=f_Name]','');
+  await until(async()=>(await text(target)).includes('Название · часть 1'));
+  await target.fill('[name=f_Name]','Садовая фигура');
+  await target.fill('textarea',formatted.replace('металл','<a href="/detail">металл</a>'));
+  await until(async()=>(await text(target)).includes('Описание · перенести'));
+  await clickCloudButton(target,'Описание · перенести');
+  await until(async()=>/В копии:.*href="\/detail".*Оригинал:/s.test(await text(target)));
+  await target.fill('textarea',formatted.replace('885','886'));
+  await until(async()=>/В копии:.*886.*Оригинал:.*885/s.test(await text(target)));
+  assert.doesNotMatch(await text(target),/Было: пусто/);
+  await preview(target,'description-live');
+  await target.fill('textarea',formatted.replace('885','887'));
+  await until(async()=>/В копии:.*887.*Оригинал:.*885/s.test(await text(target)));
+  await target.evaluate(formatted=>{
+    const el=document.querySelector('textarea');
+    const frame=document.createElement('iframe');
+    frame.id=el.name+'_ifr';
+    el.after(frame);
+    const body=frame.contentDocument.body;
+    body.contentEditable=true;
+    body.innerHTML=formatted;
+  },formatted);
+  await until(async()=>(await text(target)).includes('Поля совпадают'));
+  await target.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.description.done.includes(replica));
+  assert.equal((await changes())[0].items.description.after,html);
+  assert.ok((await changes())[0].items.title.done.includes(replica));
+  console.log('Product name with SEO title, equivalent editor markup and live copy comparison passed');
   // A Beta 2 record has no beforeParts. A one-digit change in part 3
   // should still be obvious without opening any details.
   await team.evaluate(async origin=>chrome.storage.local.set({cardChanges:[{

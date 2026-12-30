@@ -2,7 +2,7 @@
 (() => {
   const C=CardChanges;
   const aliases={
-    description:/^(description|fulldescription|descriptionfull|detailtext|text|opisanie|описание)$/i,
+    description:/^(description|(?:full|product|item)description|descriptionfull|detailtext|text|opisanie|(?:полное|подробное)?описание(?:товара)?)$/i,
     length:/^(length|lenght|dlina|длина)$/i,
     width:/^(width|shirina|ширина)$/i,
     height:/^(height|vysota|visota|высота)$/i
@@ -24,7 +24,7 @@
       if(!prev) continue;
       const caption=prev.matches('label,th,td,.control-label,.col-form-label,.nc-field-caption') ||
         (prev.matches('div,span,b,strong') && prev.childElementCount<=1 &&
-          /^(?:название|наименование|серия|модель)\s*[:* ]*$/i.test(prev.textContent.trim()));
+          /^(?:название|наименование|серия|модель|описание)(?:\s+товара)?\s*[:* ]*$/i.test(prev.textContent.trim()));
       if(!caption || (prev.htmlFor && prev.htmlFor!==el.id) || prev.querySelector(controlSelector)) return;
       if(box!==el && box.querySelectorAll(controlSelector).length!==1) return;
       return prev;
@@ -45,14 +45,26 @@
     const key=simple(text).replace(/[\[\]:*(),.№]/g,'');
     if(/^(?:(?:item|product)?(?:series|serie|seria|seriya|serija)|серия(?:товара)?)$/i.test(key)) return 'series';
     if(/^(?:(?:item|product)?model(?:name)?|модель(?:товара)?)$/i.test(key)) return 'model';
-    return /^(?:name|title|itemname|itemtitle|productname|producttitle|(?:nazvanie|naimenovanie)(?:tovara)?|(?:название|наименование)(?:товара)?)(?:part|часть)?([0-3]?)$/i.exec(key)?.[1];
+    return /^(?:name(?:tovara)?|title|itemname|itemtitle|productname|producttitle|(?:nazvanie|naimenovanie)(?:tovara)?|(?:название|наименование)(?:товара)?)(?:part|часть)?([0-3]?)$/i.exec(key)?.[1];
   }
+  const metadata=el=>/(?:\bseo\b|\bmeta\b|мета[- ]?(?:тег|описание)|(?:заголовок|название|описание) страницы|для поисковых систем)/i.test(label(el)) ||
+    /^(?:seo|meta)(?:title|name|description)$/i.test(simple(el.name||el.id));
   function detectTitle(choices,auto) {
-    const groups=new Map();
+    const groups=new Map(),scores=new Map();
     for(const [key,el] of choices) {
-      const index=titleIndex(el.name||'')??titleIndex(el.id)??titleIndex(label(el));
-      if(index===undefined) continue;
-      groups.set(index,groups.has(index)?null:key);
+      const caption=titleIndex(label(el));
+      const index=titleIndex(el.name||'')??titleIndex(el.id)??caption;
+      if(index===undefined || metadata(el)) continue;
+      // Netcat can have both f_Name and the browser page's f_Title.
+      // A product caption takes priority; leave equally good candidates
+      // unresolved. Never use the expected text to pick an input.
+      const generic=/^title$/i.test(simple(el.name||el.id));
+      const score=(caption===index?2:0)+(generic?0:1);
+      const best=scores.get(index)??-1;
+      if(score>=best) {
+        scores.set(index,score);
+        groups.set(index,score===best?null:key);
+      }
     }
     // Both Name, Name2, Name3 and Name, Name1, Name2 are common.
     const order=groups.has('0')?['0','1','2']:
@@ -71,30 +83,72 @@
     const choices=new Map(), auto={};
     const index=indexLabels(form);
     for(const el of form.querySelectorAll(controlSelector)) {
-      if(!safe(el) || el.disabled || el.readOnly || [config.code,config.markup,config.supplier].some(s=>el.matches(s))) continue;
+      if(!safe(el) || el.disabled || [config.code,config.markup,config.supplier].some(s=>el.matches(s))) continue;
       const key=el.name?'name:'+el.name:el.id?'id:'+el.id:'';
       if(!key || key.length>150 || /login|mail|phone|телефон|адрес|address|auth|user|парол/i.test(key)) continue;
       index(el);
+      if(el.readOnly && (metadata(el) || (titleIndex(el.name||el.id)??titleIndex(label(el)))===undefined)) continue;
       choices.set(key,choices.has(key)?null:el);
     }
     for(const [key,el] of choices) if(!el) choices.delete(key);
     detectTitle(choices,auto);
     for(const field of textFields) {
       const test=aliases[field];
-      let found=[...choices].filter(([,el])=>test.test(simple(el.name||el.id)));
-      if(!found.length) found=[...choices].filter(([,el])=>test.test(simple(label(el).replace(/[:*(),.]/g,''))));
+      const candidates=field==='description'?[...choices].filter(([,el])=>!metadata(el)):[...choices];
+      const labelled=([,el])=>test.test(simple(label(el).replace(/[:*(),.]/g,'')));
+      let found=candidates.filter(([,el])=>test.test(simple(el.name||el.id)));
+      if(field==='description' && found.length>1) {
+        const named=candidates.filter(labelled);
+        if(named.length===1) found=named;
+      }
+      if(!found.length) found=candidates.filter(labelled);
       if(found.length===1) auto[field]=found[0][0];
     }
     return {choices,auto};
   }
   function valueOf(el) {
     if(el.matches('select')) return [...el.selectedOptions].filter(o=>o.value && !o.disabled).map(o=>o.label).join(' ');
-    if(el.matches('textarea') && el.id) {
-      const editor=document.getElementById(el.id+'_ifr') || document.getElementById('cke_'+el.id)?.querySelector('iframe');
+    if(el.matches('textarea') && (el.id || el.name)) {
+      const id=el.id||el.name;
+      const editor=document.getElementById(id+'_ifr') || document.getElementById('cke_'+id)?.querySelector('iframe');
       const body=editor?.contentDocument?.body;
       if(body?.isContentEditable) return body.innerHTML.trim();
     }
     return (el.value??el.innerHTML).trim();
+  }
+  // Parse only in inert template content: no rendering, script execution or
+  // resource requests. Keep links, formatting, tables and real line breaks.
+  const boundary=/^(?:P|DIV|BR|HR|UL|OL|LI|TABLE|THEAD|TBODY|TFOOT|TR|TD|TH|H[1-6]|BLOCKQUOTE|SECTION)$/;
+  function descriptionKey(html) {
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    const root=template.content;
+    for(const el of root.querySelectorAll('br[data-mce-bogus="1"],br[data-cke-filler="true"]')) el.remove();
+    const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    for(let text=walk.nextNode();text;text=walk.nextNode()) {
+      if(text.parentElement?.closest('pre,code,script,style,textarea,[style*="white-space" i]')) continue;
+      let value=text.data.replace(/[\t\n\r\f \u00a0]+/g,' ');
+      const edge=n=>n?boundary.test(n.nodeName):!text.parentElement || boundary.test(text.parentElement.nodeName);
+      if(edge(text.previousSibling)) value=value.replace(/^ /,'');
+      if(edge(text.nextSibling)) value=value.replace(/ $/,'');
+      text.data=value;
+    }
+    return template.innerHTML || html;
+  }
+  function descriptionMatcher() {
+    const cache=new Map();
+    function key(html) {
+      if(cache.has(html)) return cache.get(html);
+      if(cache.size>=8) cache.delete(cache.keys().next().value);
+      const value=descriptionKey(html);
+      cache.set(html,value);
+      return value;
+    }
+    return (a,b)=>{
+      if(a===b) return true;
+      if(typeof a!=='string' || typeof b!=='string' || !a || !b) return false;
+      try {return key(a)===key(b);} catch {return false;}
+    };
   }
   function titleOf({choices,auto},mapping) {
     const selected=new Set();
@@ -113,6 +167,7 @@
   }
   globalThis.createTransfer=({node,button,safe,refresh,focusControl})=>{
     let initial,settings=false,notice='',cache,revision=0,bindings;
+    const sameDescription=descriptionMatcher();
     const expanded=new Set();
     function invalidate(records) {
       if(!bindings) return;
@@ -180,7 +235,8 @@
         }
       }
       const rows=C.matching(list,data,site,code);
-      const matches=(field,item)=>values[field]===(field==='title'?MarkupMemory.clean(item.after):item.after);
+      const matches=(field,item)=>field==='description'?sameDescription(values.description,item.after):
+        values[field]===(field==='title'?MarkupMemory.clean(item.after):item.after);
       const entries=rows.flatMap(row=>Object.entries(row.items).map(([field,item])=>({
         field,id:row.id,item,match:matches(field,item),done:C.done(item,site)
       })));
@@ -188,6 +244,11 @@
       const pending=active.filter(e=>!e.match);
       const titles=pending.filter(e=>e.field==='title');
       const compact=copy && entries.length>0 && !pending.length && !notice && !title.warning && !tooLong.length;
+      // Refresh an expanded comparison even when an edit still doesn't match.
+      if(copy && rows.length && textFields.some(k=>initial.live?.[k]!==values[k])) {
+        initial.live=values;
+        revision++;
+      }
       const key=JSON.stringify([revision,settings,notice,title.warning,title.parts,Object.keys(values),tooLong,entries.map(e=>e.match)]);
       return {site,copy,choices,auto,owner,locked,create,published,title,values,tooLong,entries,rows,pending,active,titles,key,compact,settings,
         mapping,version:data.config.version,code,creating:state.creating};
@@ -205,7 +266,8 @@
       const delta={};
       for(const [field,after] of Object.entries(info.values)) {
         const before=initial.values[field];
-        if(before!==after) delta[field]={before,after};
+        const same=field==='description'?sameDescription(before,after):before===after;
+        if(!same) delta[field]={before,after};
       }
       if(delta.title) Object.assign(delta.title,{parts:info.title.parts,beforeParts:initial.parts});
       initial.parts=info.title.parts;
@@ -298,6 +360,12 @@
         if(e.isTrusted && el.isConnected && safe(el)) focusControl(el);
       });
     }
+    function fieldSource(info,field) {
+      const key=info.mapping[field]??info.auto[field];
+      if(key==='-') return 'пропущено в настройках';
+      if(!key) return 'не распознано';
+      return (info.mapping[field]?'':'авто · ')+key.slice(key.indexOf(':')+1);
+    }
     function renderTitles(parent,info) {
       for(const {item,id} of info.titles) {
         const row=info.rows.find(r=>r.id===id);
@@ -334,6 +402,14 @@
         if(multi || !single || history) {
           const more=node('details',box,null,'titleMore');
           node('summary',more,multi?'Полное название и части':'Изменение оригинала');
+          node('b',more,'Поля в копии','partNumber');
+          const used=new Set(C.titleFields.map(field=>info.mapping[field]).filter(Boolean));
+          C.titleFields.forEach((field,i)=>{
+            const value=live?.parts[i];
+            const source=!info.mapping[field] && used.has(info.auto[field])?'выбрано в другой части':fieldSource(info,field);
+            node('div',more,`${i+1}. ${source}`+(value==null?'':`: ${value||'пусто'}`),'note');
+          });
+          node('b',more,'Оригинал','partNumber');
           if(history) comparison(more,C.titleDiff(item.before,item.after),false);
           else if(showParts) comparison(more,runs,live);
           if(!single && item.after) copyButton(node('div',more,null,'actions'),'Копировать название',item.after);
@@ -393,7 +469,19 @@
           part.open=expanded.has(key);
           part.ontoggle=()=>{if(part.isConnected) part.open?expanded.add(key):expanded.delete(key);};
           if(field==='title') comparison(part,C.titleDiff(item.before,item.after),false);
-          else {
+          else if(info.copy) {
+            const current=info.values[field];
+            node('div',part,'В копии: '+(current===undefined?'не удалось прочитать':current||'пусто'),'old');
+            node('div',part,'Оригинал: '+(item.after||'пусто'),'new');
+            node('div',part,'Поле копии: '+fieldSource(info,field),'note');
+            if(field==='description' && match && current!==item.after) {
+              node('div',part,'Отличаются только пробелы или запись HTML.','note');
+            }
+            const history=node('details',part,null,'titleMore');
+            node('summary',history,'История оригинала');
+            node('div',history,'Было: '+(item.before||'пусто'),'old');
+            node('div',history,'Стало: '+(item.after||'пусто'),'new');
+          } else {
             node('div',part,'Было: '+(item.before||'пусто'),'old');
             node('div',part,'Стало: '+(item.after||'пусто'),'new');
           }
