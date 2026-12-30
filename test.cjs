@@ -912,7 +912,10 @@ async function exercise(ctx,popup) {
           '<select name="f_Provider"><option>Восток</option></select>'}
         <select name="rate"><option>25 %</option></select>
         <input name="f_Name" value="Старое">
-        ${route.request().url().startsWith(fresh)||route.request().url().endsWith('-three')?`<input name="${route.request().url().endsWith('-custom')?'f_Custom':'f_Name2'}"><input name="f_Name3">`:''}
+        ${route.request().url().endsWith('-model')?'<input name="f_Seria"><input name="f_Model">':
+          route.request().url().endsWith('-labels')?`<div><label>Серия:</label><div><input name="f_Field12"></div></div>
+          <div><div><b>Модель:</b></div><div><input name="f_Field13"><small>Полное наименование товара</small></div></div>`:
+          route.request().url().startsWith(fresh)||route.request().url().endsWith('-three')?`<input name="${route.request().url().endsWith('-custom')?'f_Custom':'f_Name2'}"><input name="f_Name3">`:''}
         <textarea name="f_Description">Старый текст</textarea>
         <input name="f_Length" value="10"><input name="f_Width" value="20"><input name="f_Height" value="30">
         <input type="password" name="password" value="private">
@@ -1033,6 +1036,53 @@ async function exercise(ctx,popup) {
   assert(!JSON.stringify(await changes()).includes('added.jpg'));
   assert.equal((await changes())[0].items.title.before,'');
   assert.equal((await changes())[0].items.title.after,'Старое');
+  // A new original and a copy use different field names. Keep the model
+  // in the third slot even when the middle input is empty.
+  await original.goto(fresh+'/netcat/add.php?transfer');
+  await until(async()=>(await text(original)).includes('Обучение'));
+  await original.fill('[name=f_ItemID]','009');
+  await original.fill('[name=f_Name]','Фигура');
+  await original.fill('[name=f_Name3]','Белый медведь');
+  await original.fill('textarea','Другое описание');
+  for(const field of ['Length','Width','Height']) await original.fill(`[name=f_${field}]`,'');
+  await original.click('.btn-sm');
+  await until(async()=>(await changes())[0].code==='009');
+  assert.deepEqual((await changes())[0].items.title.parts,['Фигура','','Белый медведь']);
+  assert.deepEqual(Object.keys((await changes())[0].items).sort(),['description','title']);
+  for(const [suffix,series,model] of [['model','f_Seria','f_Model'],['labels','f_Field12','f_Field13']]) {
+    await target.goto(replica+'/netcat/message.php?transfer-'+suffix);
+    await target.fill('[name=f_ItemID]','009');
+    await target.fill('[name=f_Name]','Фигура');
+    await target.fill(`[name=${model}]`,'Белый медведь');
+    await until(async()=>(await text(target)).includes('К переносу: 1 · 1С 009'));
+    await clickCloudButton(target,'Совпадают или отмечены · 1');
+    await until(async()=>(await text(target)).includes('Название · ✓ совпадает'));
+    assert.doesNotMatch(await text(target),/Изменено название|К полю 1/);
+    assert.match(await text(target),/Описание · перенести/);
+    await target.fill(`[name=${series}]`,'Зима');
+    await until(async()=>(await text(target)).includes('Название · часть 2'));
+    await target.fill(`[name=${series}]`,'');
+    await target.fill(`[name=${model}]`,'Белый медведь1');
+    await until(async()=>(await text(target)).includes('Название · часть 3'));
+    await clickCloudButton(target,'К полю 3');
+    assert.equal(await target.evaluate(()=>document.activeElement.name),model);
+    await target.fill(`[name=${model}]`,'Белый медведь');
+    if(suffix==='model') {
+      // Some existing templates explicitly use Model as the second part.
+      // Automatic detection must not add the same input again in slot 3.
+      assert.ok((await mapSite(replica,connected,{title:'name:f_Name',title2:'name:f_Model'})).ok);
+      await target.fill('[name=f_Seria]','Не учитывать');
+      await until(async()=>(await text(target)).includes('К переносу: 1 · 1С 009'));
+      assert.doesNotMatch(await text(target),/Одно поле выбрано дважды|Изменено название/);
+      assert.ok((await mapSite(replica,connected,{title:'name:f_Name',title2:'-',title3:'-'})).ok);
+      await until(async()=>(await text(target)).includes('К переносу: 2 · 1С 009'));
+      assert.ok((await mapSite(replica,connected,{})).ok);
+    }
+  }
+  await target.click('.btn-sm');
+  await until(async()=>(await changes())[0].items.title.done.includes(replica));
+  assert.deepEqual((await changes())[0].items.description.done,[]);
+  console.log('New original, empty series, named and labelled model fields and true differences passed');
   // A Beta 2 record has no beforeParts. A one-digit change in part 3
   // should still be obvious without opening any details.
   await team.evaluate(async origin=>chrome.storage.local.set({cardChanges:[{

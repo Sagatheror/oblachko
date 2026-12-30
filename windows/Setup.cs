@@ -129,7 +129,7 @@ internal sealed class Setup : Form {
                 install.Text="Установить";
             } else {
                 var current=Updater.Manifest(folder);
-                rollback.Visible=version==current && Updater.CanRollback(folder);
+                rollback.Visible=beta==null && Updater.CanRollback(folder);
                 restore=beta==null && Updater.CanRestore(folder,version);
                 if(current>version && !restore) throw new InvalidOperationException("Установлена более новая версия. Скачайте последний установщик.");
                 state.Text="В папке версия "+(Updater.Beta(folder)??current.ToString())+". Файлы расширения будут заменены. История и настройки останутся в прежнем профиле. Сохраните открытые карточки.";

@@ -14,7 +14,7 @@ function busy(active) {
 }
 function recovery(windows,status,local) {
   const previous='2.0.2';
-  $('recovery').hidden=current!=='2.1.0' || Releases.installedBeta;
+  $('recovery').hidden=!['2.1.0','2.1.1'].includes(current) || Releases.installedBeta;
   if($('recovery').hidden) return;
   const ready=local===previous;
   const automatic=windows && status?.rollback===previous && status.version===current && local===current;
@@ -24,7 +24,7 @@ function recovery(windows,status,local) {
   $('rollback').hidden=!ready && !automatic;
   $('recoveryHelp').textContent=ready?'Версия 2.0.2 уже в папке. Перезапусти расширение.':
     automatic?'Помощник восстановит проверенную копию 2.0.2 без подключения к сети.':
-    windows?'Запусти установщик 2.1.0, выбери прежнюю папку extension и нажми «Вернуться к предыдущей стабильной версии 2.0.2». Затем перезагрузи Облачко в browser://extensions.':
+    windows?`Запусти установщик ${current}, выбери прежнюю папку extension и нажми «Вернуться к предыдущей стабильной версии 2.0.2». Затем перезагрузи Облачко в browser://extensions.`:
     'Замени файлы из папки extension в прежней папке расширения и перезагрузи его в браузере.';
   $('rollback').onclick=async()=>{
     if((!ready && !automatic) || !confirm('Вернуться на 2.0.2 во всех профилях этой папки? Сохрани открытые карточки перед возвратом.')) return;

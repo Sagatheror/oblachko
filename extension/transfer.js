@@ -15,25 +15,42 @@
   const label=el=>captions.get(el) || el.getAttribute('aria-label') || el.placeholder || '';
   const controlSelector='input,textarea,select,[contenteditable=true]';
   const layoutSelector=controlSelector+',label';
+  // Netcat forms may put the caption in a separate table cell or in
+  // a label beside the input's wrapper, without a for/id relationship.
+  function adjacentCaption(el) {
+    let box=el;
+    for(let depth=0;depth<3 && box && !box.matches('form');depth++,box=box.parentElement) {
+      const prev=box.previousElementSibling;
+      if(!prev) continue;
+      const caption=prev.matches('label,th,td,.control-label,.col-form-label,.nc-field-caption') ||
+        (prev.matches('div,span,b,strong') && prev.childElementCount<=1 &&
+          /^(?:название|наименование|серия|модель)\s*[:* ]*$/i.test(prev.textContent.trim()));
+      if(!caption || (prev.htmlFor && prev.htmlFor!==el.id) || prev.querySelector(controlSelector)) return;
+      if(box!==el && box.querySelectorAll(controlSelector).length!==1) return;
+      return prev;
+    }
+  }
   function indexLabels(form) {
     const byId=new Map();
     for(const el of form.ownerDocument.querySelectorAll('label[for]')) {
       if(el.htmlFor && !byId.has(el.htmlFor)) byId.set(el.htmlFor,el);
     }
     return el=>{
-      const source=byId.get(el.id) || el.closest('label:not([for])');
+      const source=byId.get(el.id) || el.closest('label:not([for])') || adjacentCaption(el);
       const caption=source?.innerText?.trim().split('\n')[0].slice(0,55) || '';
       captions.set(el,caption);
     };
   }
   function titleIndex(text) {
-    return /^(?:name|title|itemname|itemtitle|productname|producttitle|(?:nazvanie|naimenovanie)(?:tovara)?|(?:название|наименование)(?:товара)?)(?:part|часть)?([0-3]?)$/i
-      .exec(simple(text).replace(/[\[\]:*(),.№]/g,''))?.[1];
+    const key=simple(text).replace(/[\[\]:*(),.№]/g,'');
+    if(/^(?:(?:item|product)?(?:series|serie|seria|seriya|serija)|серия(?:товара)?)$/i.test(key)) return 'series';
+    if(/^(?:(?:item|product)?model(?:name)?|модель(?:товара)?)$/i.test(key)) return 'model';
+    return /^(?:name|title|itemname|itemtitle|productname|producttitle|(?:nazvanie|naimenovanie)(?:tovara)?|(?:название|наименование)(?:товара)?)(?:part|часть)?([0-3]?)$/i.exec(key)?.[1];
   }
   function detectTitle(choices,auto) {
     const groups=new Map();
     for(const [key,el] of choices) {
-      const index=titleIndex(el.name||el.id)??titleIndex(label(el));
+      const index=titleIndex(el.name||'')??titleIndex(el.id)??titleIndex(label(el));
       if(index===undefined) continue;
       groups.set(index,groups.has(index)?null:key);
     }
@@ -43,6 +60,12 @@
     order.forEach((index,i)=>{
       if(groups.get(index)) auto[C.titleFields[i]]=groups.get(index);
     });
+    // Keep numbered inputs authoritative. A standalone model/specification
+    // on a single-title form is not sufficient evidence for a composite name.
+    if((groups.get('series') || auto.title2) && (groups.get('model') || auto.title3)) {
+      if(!groups.has(order[1]) && groups.get('series')) auto.title2=groups.get('series');
+      if(!groups.has(order[2]) && groups.get('model')) auto.title3=groups.get('model');
+    }
   }
   function controls(form,safe,config) {
     const choices=new Map(), auto={};
@@ -75,10 +98,11 @@
   }
   function titleOf({choices,auto},mapping) {
     const selected=new Set();
+    const explicit=new Set(C.titleFields.map(field=>mapping[field]).filter(Boolean));
     const parts=[];
     for(const field of C.titleFields) {
       const key=mapping[field]??auto[field];
-      if(!key || key==='-') {parts.push(null);continue;}
+      if(!key || key==='-' || (!mapping[field] && explicit.has(key))) {parts.push(null);continue;}
       const el=choices.get(key);
       if(!el) return {warning:'Поле названия не найдено. Проверь настройку.'};
       if(selected.has(key)) return {warning:'Одно поле выбрано дважды. Выбери разные части названия.'};

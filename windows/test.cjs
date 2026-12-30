@@ -54,7 +54,7 @@ async function browser() {
     assert.equal(status.ok,true);
     assert.equal(status.version,rollbackOnly?version:prior?previousVersion:'1.5.0');
     console.log('Native messaging connected');
-    const upgrade=prior && release==='2.1.0';
+    const upgrade=prior && release===version;
     if(upgrade) await p.evaluate(()=>chrome.storage.local.set({
       'changeFields:https://example.org':{title:'name:f_Name'},
       cardChanges:[{code:'001',origin:'https://example.org',items:{title:{before:'Было',after:'Стало',done:[]},photos:{after:'old.png',done:[]}}}]
@@ -70,15 +70,20 @@ async function browser() {
     await p.locator('#install').waitFor();
     if(upgrade) {
       assert.equal(await p.inputValue('#channel'),'stable');
-      assert.match(await p.innerText('#title'),/2\.1\.0/);
+      assert((await p.innerText('#title')).includes(version));
     }
     assert(await p.locator('#setup').isHidden());
+    function restarting() {
+      return ctx.waitForEvent('serviceworker',{predicate:w=>w.url()===`chrome-extension://${id}/worker.js`,timeout:60000}).catch(()=>null);
+    }
+    const installedWorker=restarting();
     const closed=p.waitForEvent('close',{timeout:60000});
     await p.click('#install',{noWaitAfter:true}).catch(e=>{if(!p.isClosed())throw e;});
     await Promise.race([closed,p.waitForSelector('#error:visible',{timeout:60000}).then(async()=>{
       throw Error(await p.textContent('#error'));
     }).catch(e=>{if(!p.isClosed()) throw e;})]);
     assert.equal(JSON.parse(fs.readFileSync(manifest)).version,release);
+    assert(await installedWorker,'Worker did not restart after installation');
     const next=await ctx.newPage();
     await next.goto(url);
     assert.equal(await next.evaluate(()=>chrome.runtime.getManifest().version),release);
@@ -96,7 +101,7 @@ async function browser() {
     async function checkRollback(next) {
       await next.click('#recovery summary');
       await next.waitForSelector('#recoverySetup:visible');
-      assert.match(await next.getAttribute('#recoverySetup','href'),/Setup-2\.1\.0\.exe/);
+      assert((await next.getAttribute('#recoverySetup','href')).includes(`Setup-${version}.exe`));
       assert(await next.isHidden('#rollback'));
       exec(test,['register',root,setup]);
       await next.goto(url+'?new-helper');
@@ -107,8 +112,10 @@ async function browser() {
       assert.equal(JSON.parse(fs.readFileSync(manifest)).version,release);
       next.once('dialog',d=>d.accept());
       const rolled=next.waitForEvent('close',{timeout:15000});
+      const restoredWorker=restarting();
       await next.click('#rollback',{noWaitAfter:true}).catch(e=>{if(!next.isClosed())throw e;});
       await rolled;
+      assert(await restoredWorker,'Worker did not restart after rollback');
       const restored=await ctx.newPage();
       await restored.goto(url);
       assert.equal(await restored.evaluate(()=>chrome.runtime.getManifest().version),'2.0.2');
