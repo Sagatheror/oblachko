@@ -175,8 +175,53 @@ async function run(){
     const page = await ctx.newPage();
     await page.goto(worker ? worker.url().replace('worker.js','popup.html') : 'chrome-extension://'+id+'/popup.html');
     console.log(await page.evaluate(()=>[document.title, typeof documentPictureInPicture, !!chrome.scripting]));
+    // At first measurement Chromium can give an action popup a very narrow
+    // viewport. Its content must still request the full width.
+    const viewport=page.viewportSize();
+    await page.setViewportSize({width:140,height:560});
+    await page.waitForSelector('#version:not(:empty)');
+    assert.equal(await page.evaluate(()=>document.body.offsetWidth),400);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),400);
+    await page.setViewportSize(viewport);
+    if(process.argv.includes('--popup')) return await toolbarTest(ctx,page);
     await exercise(ctx,page);
   } finally {await ctx.close();}
+}
+async function toolbarTest(ctx,page) {
+  // --edge --popup: use the actual toolbar, with no viewport emulation.
+  await page.evaluate(async()=>{
+    const rows=Array.from({length:10},(_,i)=>({name:'Поставщик '+i,list:[25]}));
+    const cardChanges=['001','002','003'].map(code=>({id:code,origin:'https://a.example',code,at:Date.now(),
+      items:{title:{before:'Было',after:'Стало',done:[]}}}));
+    await chrome.storage.local.set({appearance:{mode:'dark',accent:'blue'},guideDone:true,cardChanges,
+      'site:https://b.example':{rows,config:{path:'/edit',supplier:'#vendor',markup:'#rate',code:'#code',save:'#save',version:1}}});
+  });
+  const tab=await ctx.newPage();
+  await tab.route('https://b.example/edit',route=>route.fulfill({contentType:'text/html',body:'<p>Test</p>'}));
+  await tab.goto('https://b.example/edit');
+  await tab.bringToFront();
+  await page.evaluate(()=>chrome.action.openPopup());
+  await page.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#version')?.textContent,null,{timeout:5000});
+  const sizes=await page.evaluate(async()=>{
+    const win=chrome.extension.getViews({type:'popup'})[0];
+    const doc=win.document;
+    await doc.fonts.ready;
+    const result=[];
+    for(const button of doc.querySelectorAll('nav button')) {
+      button.click();
+      await new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+      const main=doc.querySelector('main');
+      result.push({tab:button.textContent,width:win.innerWidth,height:win.innerHeight,
+        body:doc.body.offsetWidth,overflow:main.scrollWidth-main.clientWidth,nav:doc.querySelector('nav').offsetHeight});
+    }
+    return result;
+  });
+  console.table(sizes);
+  assert.equal(sizes.length,4);
+  for(const s of sizes) {
+    assert.equal(s.body,400);
+    assert(s.width>=400 && s.height<=600 && s.overflow===0 && s.nav<80);
+  }
 }
 async function exercise(ctx,popup) {
   const originA='https://a.example',originB='https://b.example';

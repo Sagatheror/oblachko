@@ -99,10 +99,11 @@ async function browser() {
       {rows:[{name:'Test',list:[30]}],source:'https://test.example'});
     console.log('GitHub ZIP, automatic restart and storage preservation passed:',release);
     if(upgrade && label) {
+      const stableVersion=process.env.OBL_STABLE_VERSION||previousVersion;
       await next.waitForSelector('html[data-theme=dark][data-accent=teal]');
       await next.selectOption('#channel','stable');
       await next.waitForSelector('#install:visible',{timeout:30000});
-      assert((await next.innerText('#title')).includes('Возврат на '+previousVersion));
+      assert((await next.innerText('#title')).includes('Возврат на '+stableVersion));
       const restoredWorker=restarting();
       const closed=next.waitForEvent('close',{timeout:60000});
       await next.click('#install',{noWaitAfter:true}).catch(e=>{if(!next.isClosed())throw e;});
@@ -110,14 +111,14 @@ async function browser() {
       assert(await restoredWorker,'Worker did not restart after beta restore');
       const stable=await ctx.newPage();
       await stable.goto(url);
-      assert.equal(await stable.evaluate(()=>chrome.runtime.getManifest().version),previousVersion);
+      assert.equal(await stable.evaluate(()=>chrome.runtime.getManifest().version),stableVersion);
       const state=await stable.evaluate(()=>chrome.storage.local.get(null));
       assert.equal(state.release.channel,'stable');
       assert.equal(state.cardChanges[0].items.title.after,'Стало');
       assert.equal(state['changeFields:https://example.org'].title,'name:f_Name');
       assert.equal(state['site:https://example.org'].rows[0].name,'Test');
       assert.deepEqual(state.appearance,{mode:'dark',accent:'teal'});
-      console.log('Beta restore and storage preservation passed:',previousVersion);
+      console.log('Beta restore and storage preservation passed:',stableVersion);
     } else if(upgrade) await checkRollback(next);
     async function checkRollback(next) {
       await next.click('#recovery summary');

@@ -1,6 +1,9 @@
 *{box-sizing:border-box}
 [hidden],#error:empty{display:none!important}
-body{margin:0;width:400px;max-width:100vw;font:14px/1.4 "Segoe UI",sans-serif;overflow-wrap:anywhere}
+/* Chromium sizes the toolbar popup from its document. A vw cap here locks it
+   to the initial measuring viewport, before the popup has expanded. */
+html,body{width:400px}
+body{margin:0;font:14px/1.4 "Segoe UI",sans-serif;overflow-wrap:anywhere}
 header,.line,nav,.switch{display:flex;align-items:center;gap:8px}
 header{padding:14px 16px 10px;font-size:19px;letter-spacing:-.4px}
 header img{width:29px;height:29px}
