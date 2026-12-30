@@ -3,10 +3,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Облачко · Общая память</title>
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="team.css">
 <body>
   <header><div class="bar">
     <div class="brand"><span class="mascot"><img src="cloud3d.png" alt=""></span>Облачко <span class="product">Общая память</span></div>
+    <button id="themeButton" aria-label="Оформление" title="Оформление" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c4 0-2-6 4-6 8 0 6-12-4-12Z"/><circle cx="8" cy="9" r="1"/><circle cx="13" cy="7" r="1"/><circle cx="17" cy="10" r="1"/></svg><span>Оформление</span></button>
     <details id="profile" hidden>
       <summary aria-label="Аккаунт"><span id="initial"></span><span><b id="who"></b><small id="myRole"></small></span><svg width="16" height="16" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
       <div class="account">
@@ -15,6 +17,11 @@
       </div>
     </details>
   </div></header>
+<dialog id="appearance" aria-labelledby="dialogTitle">
+  <div class="line"><h2 id="dialogTitle">Оформление</h2><form method="dialog"><button aria-label="Закрыть">✕</button></form></div>
+  <div data-appearance></div>
+  <p>Оформление сохранится в этом профиле браузера. Системная тема следует настройкам устройства.</p>
+</dialog>
 <main>
   <section id="login" hidden>
     <h1>Общая память</h1>
@@ -26,6 +33,7 @@
   <div id="connected" hidden>
     <aside>
       <nav id="menu" aria-label="Общая память" hidden>
+        <span class="navTitle">Общая память</span>
         <button data-view="home"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.1m3 0h.1"/></svg>Мои сайты</button>
         <button data-view="aliases"><svg viewBox="0 0 24 24"><path d="M3 20V5l10-2v17M13 9h7v11M1 20h22M7 8h2m-2 4h2m-2 4h2m7-3h1m-1 3h1"/></svg>Поставщики</button>
         <button data-view="feedback"><svg viewBox="0 0 24 24"><path d="M4 21v-4a4 4 0 0 1-2-3V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H9zM7 9h10M7 13h6"/></svg><span id="feedbackLabel">Обратная связь</span></button>
@@ -47,7 +55,7 @@
     </section>
     <div id="workspace" hidden>
       <div id="home">
-      <div class="line heading"><h1>Мои сайты</h1><button class="link" id="help" aria-expanded="false">Как работает обмен?</button></div>
+      <div class="line heading"><div><h1>Мои сайты</h1><p>Поставщики и коды 1С всей команды</p></div><button class="link" id="help" aria-expanded="false">Как работает обмен?</button></div>
       <section id="explain" hidden>
         <p>Здесь собраны поставщики и уникальные коды 1С команды. Личная история и очередь видны в настройках сайта.</p>
         <p>При включённой записи команда получает данные сохранений и пары поставщиков. Владелец видит число карточек, результаты проверок, время синхронизации и журнал отправленных действий. Версия расширения видна владельцу и модераторам.</p>
@@ -66,7 +74,14 @@
         <p>Команда увидит поставщика, наценку, код 1С, роль и адрес сайта оригинала, время, твой код и пары названий. Владелец увидит результаты проверок, время синхронизации и журнал отправленных действий. Версию увидят владелец и модераторы. Сними галочку для работы в режиме чтения.</p>
         <div class="actions"><button class="primary" id="install">Подключить выбранные сайты</button></div>
       </section>
-      <h2 class="subheading">На этом устройстве <span id="siteCount"></span></h2>
+      <div class="line siteTools">
+        <h2>На этом устройстве <span id="siteCount"></span></h2>
+        <input id="findSite" type="search" aria-label="Поиск по адресу сайта" placeholder="Поиск по адресу">
+        <select id="siteFilter" aria-label="Роль сайта">
+          <option value="">Все сайты</option><option value="original">Оригиналы</option><option value="copy">Копии</option>
+        </select>
+      </div>
+      <p id="noSites" hidden>Подходящих сайтов нет. <button class="link" id="resetSites">Сбросить фильтры</button></p>
       <div id="sites"></div>
       <section id="empty"><p>Сайтов пока нет. Подключи шаблон команды или выбери поля через значок «Облачка» в карточке товара.</p></section>
       <p class="privacy" id="privacy" hidden>При включённой записи владелец видит результаты проверок и время синхронизации. Версия расширения видна владельцу и модераторам.</p>
@@ -186,6 +201,7 @@
     </div>
   </article>
 </template>
+<script src="theme.js"></script>
 <script src="core.js"></script>
 <script src="memory.js"></script>
 <script src="releases.js"></script>

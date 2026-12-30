@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const assert=require('node:assert/strict');
 const {execFileSync:exec}=require('node:child_process');
 const base=path.resolve(process.argv[2]||path.join(__dirname,'..'));
-const version=require('../extension/manifest.json').version;
+const {version,version_name:label}=require('../extension/manifest.json');
 const zip=path.join(base,`oblachko-${version}.zip`);
 const setup=path.join(base,`Oblachko-Setup-${version}.exe`);
 const root=fs.realpathSync.native(fs.mkdtempSync(path.join(process.env.OBL_TEMP||os.tmpdir(),'Облачко тест ')));
@@ -56,6 +56,7 @@ async function browser() {
     console.log('Native messaging connected');
     const upgrade=prior && release===version;
     if(upgrade) await p.evaluate(()=>chrome.storage.local.set({
+      appearance:{mode:'dark',accent:'teal'},
       'changeFields:https://example.org':{title:'name:f_Name'},
       cardChanges:[{code:'001',origin:'https://example.org',items:{title:{before:'Было',after:'Стало',done:[]},photos:{after:'old.png',done:[]}}}]
     }));
@@ -69,8 +70,8 @@ async function browser() {
     else if(prior) await p.click('#check');
     await p.locator('#install').waitFor();
     if(upgrade) {
-      assert.equal(await p.inputValue('#channel'),'stable');
-      assert((await p.innerText('#title')).includes(version));
+      assert.equal(await p.inputValue('#channel'),label?'beta':'stable');
+      assert((await p.innerText('#title')).includes(label||version));
     }
     assert(await p.locator('#setup').isHidden());
     function restarting() {
@@ -92,12 +93,32 @@ async function browser() {
       const state=await next.evaluate(()=>chrome.storage.local.get(['cardChanges','changeFields:https://example.org','release']));
       assert.equal(state.cardChanges[0].items.title.after,'Стало');
       assert.equal(state['changeFields:https://example.org'].title,'name:f_Name');
-      assert.equal(state.release.channel,'stable');
+      assert.equal(state.release.channel,label?'beta':'stable');
     }
     assert.deepEqual(await next.evaluate(async()=>(await chrome.storage.local.get('site:https://example.org'))['site:https://example.org']),
       {rows:[{name:'Test',list:[30]}],source:'https://test.example'});
     console.log('GitHub ZIP, automatic restart and storage preservation passed:',release);
-    if(upgrade) await checkRollback(next);
+    if(upgrade && label) {
+      await next.waitForSelector('html[data-theme=dark][data-accent=teal]');
+      await next.selectOption('#channel','stable');
+      await next.waitForSelector('#install:visible',{timeout:30000});
+      assert((await next.innerText('#title')).includes('Возврат на '+previousVersion));
+      const restoredWorker=restarting();
+      const closed=next.waitForEvent('close',{timeout:60000});
+      await next.click('#install',{noWaitAfter:true}).catch(e=>{if(!next.isClosed())throw e;});
+      await closed;
+      assert(await restoredWorker,'Worker did not restart after beta restore');
+      const stable=await ctx.newPage();
+      await stable.goto(url);
+      assert.equal(await stable.evaluate(()=>chrome.runtime.getManifest().version),previousVersion);
+      const state=await stable.evaluate(()=>chrome.storage.local.get(null));
+      assert.equal(state.release.channel,'stable');
+      assert.equal(state.cardChanges[0].items.title.after,'Стало');
+      assert.equal(state['changeFields:https://example.org'].title,'name:f_Name');
+      assert.equal(state['site:https://example.org'].rows[0].name,'Test');
+      assert.deepEqual(state.appearance,{mode:'dark',accent:'teal'});
+      console.log('Beta restore and storage preservation passed:',previousVersion);
+    } else if(upgrade) await checkRollback(next);
     async function checkRollback(next) {
       await next.click('#recovery summary');
       await next.waitForSelector('#recoverySetup:visible');

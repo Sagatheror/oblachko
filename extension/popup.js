@@ -2,6 +2,39 @@ const $=id=>document.getElementById(id);
 CloudHoliday.watch($('face'));
 const T=TeamMemory,M=MarkupMemory;
 const host=origin=>origin.replace(/^https:\/\//,'');
+function pane(id) {
+  for(const panel of document.querySelectorAll('[data-pane]')) panel.hidden=panel.id!==id;
+  for(const tab of document.querySelectorAll('[data-tab]')) {
+    if(tab.dataset.tab===id) tab.setAttribute('aria-current','page');
+    else tab.removeAttribute('aria-current');
+  }
+  document.querySelector('main').scrollTop=0;
+}
+for(const tab of document.querySelectorAll('[data-tab]')) tab.onclick=()=>pane(tab.dataset.tab);
+$('adjust').onclick=()=>pane('sitePanel');
+function searchHistory() {
+  const query=$('find').value.trim().toLowerCase();
+  const list=$('history').hidden?$('changeList'):$('rows');
+  let matches=0;
+  for(const line of list.children) {
+    line.hidden=!line.textContent.toLowerCase().includes(query);
+    if(!line.hidden) matches++;
+  }
+  $('noResults').hidden=!query || !!matches;
+}
+$('find').oninput=searchHistory;
+function memory(rates) {
+  $('history').hidden=!rates;
+  $('transfers').hidden=rates;
+  $('showHistory').setAttribute('aria-pressed',String(rates));
+  $('showChanges').setAttribute('aria-pressed',String(!rates));
+  $('find').value='';
+  $('find').placeholder=rates?'Поставщик':'Код 1С или сайт';
+  searchHistory();
+  pane('memory');
+}
+$('showHistory').onclick=$('vendors').onclick=()=>memory(true);
+$('showChanges').onclick=$('edits').onclick=()=>memory(false);
 const fail=err=>{
   $('error').textContent=err.message;
   $('error').scrollIntoView({block:'nearest'});
@@ -23,7 +56,7 @@ function version(release) {
   $('release').hidden=!offer;
   $('manage').hidden=!!offer;
   if(offer) $('release').textContent=offer.restore?'Вернуться на стабильную':`Обновить до ${offer.label} →`;
-  else $('manage').textContent=Releases.newer(current,release?.version)?`На GitHub ${release.version} ↗`:'Обновления ↗';
+  else $('manage').textContent='Обновления ↗';
 }
 chrome.storage.onChanged.addListener((c,area)=>{
   if(area==='local' && c.release) version(c.release.newValue);
@@ -49,7 +82,12 @@ function action(id,fn) {
 function offerCities(origin,data,fromCity=false) {
   const name=host(origin);
   $('cityBox').hidden=false;
-  $('cities').open=$('cityTitle').hidden=fromCity;
+  $('cityTitle').hidden=fromCity;
+  if(fromCity) {
+    $('adjust').textContent='Подключить города →';
+    $('adjust').hidden=false;
+    $('sitePanel').insertBefore($('cityBox'),$('settings'));
+  }
   $('enableCities').textContent=fromCity?'Подключить все города':'Разрешить доступ к поддоменам';
   $('scope').textContent=`Все поддомены ${name} будут использовать его поля и историю. `+
     (data.team?.write?'Новые записи увидит команда.':'Новые записи останутся на устройстве.');
@@ -108,7 +146,9 @@ function history(all,origin,data,group) {
         return send('undo',origin,{at:last.at});
     });
   }
-  $('history').hidden=false;
+  $('showHistory').disabled=false;
+  $('vendors').parentElement.hidden=false;
+  $('vendors').firstChild.textContent=rows.length;
   $('historyHint').textContent=rows.length?`Поставщиков: ${rows.length} · Частые наценки`:'Пока нет записей';
   $('clear').hidden=!rows.length;
   action('clear',()=>{
@@ -133,7 +173,8 @@ function history(all,origin,data,group) {
 }
 function transfers(all) {
   const list=CardChanges.history(all.cardChanges);
-  $('transferHint').textContent=list.length?`Карточек в этом профиле: ${list.length}`:'Название, описание и габариты';
+  $('edits').firstChild.textContent=list.length;
+  $('transferHint').textContent=list.length?`Карточек в этом профиле: ${list.length}`:'Пока нет изменений названия, описания и габаритов.';
   $('changeList').replaceChildren();
   for(const row of list) {
     const line=document.createElement('p'),title=document.createElement('b');
@@ -157,6 +198,8 @@ async function init() {
   const [[tab],all]=await Promise.all([chrome.tabs.query({active:true,currentWindow:true}),chrome.storage.local.get(null)]);
   version(all.release);
   transfers(all);
+  if(all.account) $('teamHint').textContent=all.teamStatus?.error?'Проверь подключение команды':
+    all.teamStatus?.at?'Сайты команды и режим записи':'Подключение к команде';
   const beginner=!all.guideDone && !Object.keys(all).some(k=>k.startsWith('site:') && all[k]?.config);
   $('welcome').hidden=!beginner;
   $('demo').hidden=beginner;
@@ -169,9 +212,9 @@ async function init() {
     (!data?.config && all.templates?.find(t=>T.parentSites(actual).includes(t.origin)));
   const target=parent || template?.origin || origin;
   $('team').onclick=()=>openPage('team.html#site='+encodeURIComponent(target));
-  $('site').textContent=host(actual);
-  $('settings').hidden=false;
-  $('settings').open=false;
+  $('site').textContent=$('siteTitle').textContent=host(actual);
+  $('noSite').hidden=true;
+  $('settings').hidden=$('adjust').hidden=false;
   $('stop').hidden=!data?.config;
   $('cityBox').hidden=$('disableCities').hidden=true;
   $('connection').replaceChildren();
@@ -184,13 +227,15 @@ async function init() {
   if(data?.config) {
     if(!enabled) state('Нужен доступ к сайту','Разреши доступ, чтобы снова проверять карточки.','wait');
     else {
+      $('adjust').hidden=true;
       const diagnosis=tab.id!=null && await chrome.tabs.sendMessage(tab.id,{op:'diagnose'},{frameId:0}).catch(()=>null);
       if(!diagnosis) state('Сайт настроен','Обнови вкладку, чтобы запустить проверку.','idle');
       else if(diagnosis.warning) state(diagnosis.warning,'Подробности — в облачке на карточке.','wait');
       else if(diagnosis.valid) state('Проверка работает');
       else if(diagnosis.issues.length) {
         state('Запись приостановлена','Проверь поля: '+diagnosis.issues.join(', ')+'.','wait');
-        $('settings').open=true;
+        $('adjust').hidden=false;
+        $('adjust').textContent='Проверить поля →';
       } else state('Сайт настроен','Открой карточку товара для проверки.','idle');
     }
     const originals=M.sources(data).map(host);
@@ -220,15 +265,15 @@ async function init() {
     $('teamTitle').textContent='Подключить сайт команды';
   } else {
     state('Сайт ещё не настроен','Подключи готовый шаблон команды или выбери поля вручную.','idle');
-    $('settings').open=true;
+    $('adjust').textContent='Выбрать поля →';
   }
-  if(data?.config && !enabled && origin===actual) $('settings').open=true;
+  if(data?.config && !enabled && origin===actual) $('adjust').textContent='Настроить доступ →';
   $('setup').textContent=enabled?'Выбрать поля заново':data?.config?'Разрешить доступ':'Выбрать поля и кнопку';
   action('setup',async()=>{
     const permission=origin!==actual?pattern:match;
     if(!await chrome.permissions.request({origins:[permission]})) throw Error('Нет доступа к сайту.');
     if(data?.config && !enabled) return send(origin===actual?'restoreAccess':'cities',origin,{enable:true});
-    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','holiday.js','changes.js','transfer.js','page.js']});
+    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','releases.js','memory.js','holiday.js','theme.js','changes.js','transfer.js','page.js']});
     await chrome.tabs.sendMessage(tab.id,{op:'pick',origin});
     window.close();
   });

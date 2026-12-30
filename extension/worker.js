@@ -70,7 +70,7 @@ async function schedule() {
   await badge(release);
   if (!release || Date.now()-release.checked > 3600000 || release.local!==current) await check();
 }
-const scriptsJS = ['core.js','releases.js','memory.js','holiday.js','changes.js','transfer.js','page.js'];
+const scriptsJS = ['core.js','releases.js','memory.js','holiday.js','theme.js','changes.js','transfer.js','page.js'];
 async function ensureSite(match,exclude) {
   const scripts = await chrome.scripting.getRegisteredContentScripts();
   const entry = scripts.find(s=>s.matches.includes(match));

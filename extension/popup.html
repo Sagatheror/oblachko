@@ -2,157 +2,108 @@
 <html lang="ru">
 <meta charset="utf-8">
 <title>Облачко</title>
-<style>
-  *{box-sizing:border-box}
-  [hidden]{display:none!important}
-  body{margin:0;width:400px;padding:0 16px 10px;background:#f4f7fa;color:#172f46;font:14px/1.4 "Segoe UI",sans-serif;overflow-wrap:anywhere}
-  button,summary{font:inherit;color:inherit;cursor:pointer}
-  button{border:0;background:none;padding:0;color:#09685e;font-weight:600}
-  button:hover,summary:hover{background:#edf6f5}
-  button:disabled{opacity:.6;cursor:progress}
-  :focus-visible{outline:3px solid #4983c9;outline-offset:1px}
-  header,.line,.item,summary{display:flex;align-items:center;gap:9px}
-  header{height:58px;font-size:19px;letter-spacing:-.4px}
-  header img{width:29px;height:29px}
-  header button,#demo{font-size:13px;border-radius:8px;padding:7px 8px}
-  header button{margin-left:auto}
-  #release{background:#ffe5bd;color:#77390c}
-  small,p{font-size:13px;line-height:1.4;color:#536980;letter-spacing:normal}
-  small{display:block;font-weight:400}
-  p{margin:5px 0 10px}
-  section{border:1px solid #dce5eb;background:white;border-radius:16px;margin-bottom:10px;overflow:hidden}
-  #status{padding:15px 16px;background:linear-gradient(115deg,#e1f6ef,#e6f4fb);border-color:#cfe6e2}
-  #status.wait{background:#fff3dc;border-color:#efdfc0}
-  #status.idle{background:#e8f1fb;border-color:#d6e5f5}
-  #state{font-size:13px;font-weight:650;color:#086356;display:flex;align-items:center;gap:7px}
-  #state:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
-  .wait #state{color:#95530c}.idle #state{color:#325d91}
-  #face{float:right;position:relative;width:74px;height:52px;margin:0 -3px 4px 8px;background:url(cloud3d.png) center/contain no-repeat;filter:drop-shadow(0 3px 4px #27579420)}
-  #face svg:not(.winter-hat){position:absolute;top:21px;left:22px;width:30px;color:#234260}
-  #face .winter-hat{translate:0 5px}
-  .wait #smile,.idle #smile{display:none}
-  #flat,#frown{display:none}.wait #frown,.idle #flat{display:block}
-  h1{font-size:21px;letter-spacing:-.45px;margin:3px 0 6px;line-height:1.24}
-  #info,#description,#connection{font-size:13px}
-  #info,#description{color:#38556b;clear:both}
-  #connection:not(:empty){border-top:1px solid #1c546522;padding-top:9px;margin-top:10px}
-  #connection b{display:block}
-  #connection.warn,#error{color:#963f24}
-  #error:not(:empty){background:#ffebe6;padding:10px;border-radius:10px;margin-bottom:10px}
-  .action{background:#e1f3ef;border-radius:10px;padding:9px 10px;margin:5px 0;width:100%}
-  .action:hover{background:#c9ebe5}
-  .primary{background:#0e6a60;color:white}.primary:hover{background:#06594f}
-  #cities{padding:11px 15px}
-  #cities[open] summary{margin-bottom:8px}
-  #cities summary{padding:0;color:#09685e}
-  #cities[open]{border-color:#a6cdc8}
-  #cities p{margin:0 0 5px}
-  #cities button{margin-bottom:0}
-  #recent{padding:13px 15px;justify-content:space-between}
-  #last{display:block;margin:2px 0}
-  #undo{flex:none;padding:6px;border-radius:7px;font-size:13px}
-  .item,summary{width:100%;text-align:left;padding:12px 14px;list-style:none;color:#172f46;gap:12px;font-weight:650}
-  summary::-webkit-details-marker{display:none}
-  .item svg,summary svg{width:21px;height:21px;flex:none;color:#0d7368}
-  svg{stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
-  .item:after,summary:after{content:"";width:7px;height:7px;flex:none;border:solid #698497;border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 4px 0 auto}
-  details[open] summary:after{transform:rotate(45deg)}
-  details{border-top:1px solid #e6ecf1}
-  .inside{padding:0 15px 12px}
-  #sources label{display:flex;align-items:center;gap:7px;cursor:pointer;padding:6px 0}
-  #sources input{flex:none;accent-color:#12675f;width:17px;height:17px}
-  #rows div,#pair{border-top:1px solid #e6ecf1;padding:9px 0}
-  #rows b{display:block}
-  .danger{color:#973f37;font-size:13px;background:none}
-  .danger:hover{background:#fff1ee}
-  footer{text-align:center}
-  #welcome{padding:13px 15px}
-  #welcome .line{justify-content:space-between}
-  #skip{font-size:13px;color:#536980}
-</style>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+<body>
 <header>
   <img src="cloud48.png" alt=""><b>Облачко</b><small id="version"></small>
-  <button id="manage">Обновления ↗</button>
-  <button id="release" hidden></button>
+  <button id="manage">Обновления ↗</button><button id="release" hidden></button>
 </header>
-<section id="status" class="idle" role="status">
-  <span id="face" aria-hidden="true"><svg viewBox="0 0 30 18"><g fill="currentColor"><ellipse cx="5" cy="5" rx="1.5" ry="2.5"/><ellipse cx="25" cy="5" rx="1.5" ry="2.5"/></g><path id="smile" d="M10 10Q15 17 20 10"/><path id="flat" d="M12 12h6"/><path id="frown" d="M10 14Q15 8 20 14"/></svg></span>
-  <div id="state">Нет рабочего сайта</div>
-  <h1 id="site">Открой карточку товара</h1>
-  <div id="info">Здесь появятся настройки и подсказки для этого сайта.</div>
-  <div id="description"></div>
-  <div id="connection"></div>
-</section>
+<nav aria-label="Меню Облачка">
+  <button data-tab="main" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3z"/></svg>Главная</button>
+  <button data-tab="sitePanel"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Сайт</button>
+  <button data-tab="memory"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>История</button>
+  <button data-tab="design"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c4 0-2-6 4-6 8 0 6-12-4-12Z"/><circle cx="8" cy="9" r="1"/><circle cx="13" cy="7" r="1"/><circle cx="17" cy="10" r="1"/></svg>Оформление</button>
+</nav>
+<main>
 <div id="error" role="alert"></div>
-<section id="welcome" hidden>
-  <div class="line"><b>Первый раз в Облачке?</b><button id="skip">Пропустить</button></div>
-  <p>Потренируйся на примере. Рабочие данные и общая память не изменятся.</p>
-  <button class="action primary" id="startGuide">Пройти обучение · 4 шага</button>
-</section>
-<section id="cityBox" hidden>
-  <details id="cities" style="border:0">
-  <summary id="cityTitle">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
-    Подключить все города
-  </summary>
-  <p id="scope"></p>
-  <button class="action" id="enableCities">Подключить все города</button>
-  </details>
-</section>
-<section class="line" id="recent" hidden>
-  <div><small>Последняя запись</small><b id="last"></b><small id="code"></small></div>
-  <button id="undo">Отменить</button>
-</section>
-<section>
-  <button id="team" class="item">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg>
-    <span><span id="teamTitle">Общая память</span><small id="teamHint">Вход, сайты команды и режим записи</small></span>
+<div id="main" data-pane>
+  <section id="status" class="idle" role="status">
+    <span id="face" aria-hidden="true"><svg viewBox="0 0 30 18"><g fill="currentColor"><ellipse cx="5" cy="5" rx="1.5" ry="2.5"/><ellipse cx="25" cy="5" rx="1.5" ry="2.5"/></g><path id="smile" d="M10 10Q15 17 20 10"/><path id="flat" d="M12 12h6"/><path id="frown" d="M10 14Q15 8 20 14"/></svg></span>
+    <div id="state">Нет рабочего сайта</div>
+    <h1 id="site">Открой карточку товара</h1>
+    <div id="info">Здесь появятся настройки и подсказки для этого сайта.</div>
+    <div id="description"></div><div id="connection"></div>
+    <button id="adjust" class="primary" hidden>Настроить сайт →</button>
+  </section>
+  <section id="welcome" hidden>
+    <div class="line"><b>Первый раз в Облачке?</b><button id="skip">Пропустить</button></div>
+    <p>Потренируйся на примере. Рабочие данные и общая память не изменятся.</p>
+    <button class="action primary" id="startGuide">Пройти обучение · 4 шага</button>
+  </section>
+  <section class="line" id="recent" hidden>
+    <div><small>Последняя запись</small><b id="last"></b><small id="code"></small></div>
+    <button id="undo">Отменить</button>
+  </section>
+  <div class="counts" hidden>
+    <button id="vendors"><b>0</b>Поставщики сайта</button>
+    <button id="edits"><b>0</b>Карточки в профиле</button>
+  </div>
+  <button id="team" class="line">
+    <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg>
+    <span><b id="teamTitle">Общая память</b><small id="teamHint">Вход, сайты команды и режим записи</small></span><span>↗</span>
   </button>
-  <details id="transfers">
-    <summary><span>Память изменений<small id="transferHint"></small></span></summary>
-    <div class="inside">
+  <footer><button id="demo">Обучение на примере ↗</button></footer>
+</div>
+<div id="sitePanel" data-pane hidden>
+  <h2 id="siteTitle">Настройка сайта</h2>
+  <p id="noSite">Открой рабочий сайт и снова нажми на значок Облачка.</p>
+  <section id="settings" hidden>
+    <b>Поля и сверка по коду 1С</b><small id="settingsHint">Выбор полей и сайтов с оригиналами</small>
+    <p id="fieldsHint">Выбери поставщика, наценку, код 1С и кнопку сохранения в карточке товара.</p>
+    <button class="action primary" id="setup">Выбрать поля и кнопку</button>
+    <div id="pair" hidden>
+      <b>С чем сравнивать копии?</b>
+      <p>Отметь сайты с оригиналами. Достаточно совпадения с одним из них.</p>
+      <div id="sources"></div>
+      <button class="action" id="applySources">Сохранить источники</button>
+    </div>
+    <p id="auto" hidden>Ручной выбор полей или источников приостановит обновление шаблона команды.</p>
+    <button class="action" id="disableCities" hidden>Отключить города</button>
+  </section>
+  <section id="cityBox" hidden>
+    <b id="cityTitle">Подключить все города</b>
+    <p id="scope"></p><button class="action" id="enableCities">Подключить все города</button>
+  </section>
+  <button class="action danger" id="stop" hidden>Отключить сайт</button>
+</div>
+<div id="memory" data-pane hidden>
+  <div class="switch">
+    <button id="showChanges" aria-pressed="true">Изменения</button>
+    <button id="showHistory" aria-pressed="false" disabled>Наценки сайта</button>
+  </div>
+  <input type="search" id="find" placeholder="Код 1С или сайт" aria-label="Поиск по истории">
+  <p id="noResults" hidden>Совпадений нет.</p>
+  <section id="transfers">
+    <b>Память изменений</b><small id="transferHint"></small>
+    <div id="changeList"></div>
+    <details><summary>Как работает перенос?</summary>
       <p>На подключённых сайтах поля загружаются из шаблона владельца. Сохрани оригинал и открой копию с тем же кодом 1С. Учитывается отправка формы, даже если сайт отклонил изменения.</p>
       <p>Значения полей и отметки переноса остаются в профиле: до 100 карточек, 1,5 МБ. Очистка истории наценок и выход из аккаунта этот список не меняют.</p>
-      <div id="changeList"></div>
-      <button class="action danger" id="clearChanges" hidden>Очистить память изменений</button>
-    </div>
-  </details>
-  <details id="settings" hidden>
-    <summary>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
-      <span>Поля и сверка по коду 1С<small id="settingsHint">Выбор полей и сайтов с оригиналами</small></span>
-    </summary>
-    <div class="inside">
-      <p id="fieldsHint">Выбери поставщика, наценку, код 1С и кнопку сохранения в карточке товара.</p>
-      <button class="action" id="setup">Выбрать поля и кнопку</button>
-      <div id="pair" hidden>
-        <b>С чем сравнивать копии?</b>
-        <p>Отметь сайты с оригиналами. Достаточно совпадения с одним из них.</p>
-        <div id="sources"></div>
-        <button class="action" id="applySources">Сохранить источники</button>
-      </div>
-      <p id="auto" hidden>Ручной выбор полей или источников приостановит обновление шаблона команды.</p>
-      <button class="action" id="disableCities" hidden>Отключить города</button>
-      <button class="action danger" id="stop" hidden>Отключить сайт</button>
-    </div>
-  </details>
-  <details id="history" hidden>
-    <summary>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>
-      <span>История на устройстве<small id="historyHint"></small></span>
-    </summary>
-    <div class="inside">
-    <p>Учитывается нажатие «Добавить», «Сохранить» или отправка формы, даже если сайт отклонил изменения. Подсказка о наценке появится после 10 записей при совпадении от 85 %.</p>
-      <div id="rows"></div>
-      <button class="action danger" id="clear" hidden>Очистить историю на устройстве</button>
-    </div>
-  </details>
-</section>
-<footer><button id="demo">Обучение на примере ↗</button></footer>
+    </details>
+    <button class="action danger" id="clearChanges" hidden>Очистить память изменений</button>
+  </section>
+  <section id="history" hidden>
+    <b>История на устройстве</b><small id="historyHint"></small>
+    <div id="rows"></div>
+    <details><summary>Как считаются наценки?</summary>
+      <p>Учитывается нажатие «Добавить», «Сохранить» или отправка формы, даже если сайт отклонил изменения. Подсказка о наценке появится после 10 записей при совпадении от 85 %.</p>
+    </details>
+    <button class="action danger" id="clear" hidden>Очистить историю на устройстве</button>
+  </section>
+</div>
+<div id="design" data-pane hidden>
+  <h2>Оформление</h2>
+  <section data-appearance></section>
+  <p>Выбор действует в этом профиле браузера. Системная тема следует настройкам устройства.</p>
+</div>
+</main>
+<script src="theme.js"></script>
 <script src="core.js"></script>
 <script src="releases.js"></script>
 <script src="memory.js"></script>
 <script src="changes.js"></script>
 <script src="holiday.js"></script>
 <script src="popup.js"></script>
+</body>
 </html>

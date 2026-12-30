@@ -243,7 +243,7 @@ async function exercise(ctx,popup) {
       const tab = (await chrome.tabs.query({})).find(t=>t.url?.startsWith(origin));
       await chrome.scripting.executeScript({target:{tabId:tab.id},files});
       await chrome.tabs.sendMessage(tab.id,{op:'pick'});
-    },[origin,['core.js','releases.js','memory.js','holiday.js','changes.js','transfer.js','page.js']]);
+    },[origin,['core.js','releases.js','memory.js','holiday.js','theme.js','changes.js','transfer.js','page.js']]);
     let step=0;
     for (const selector of ['select','input[name=markup]','input[name=code]','button']) {
       step++;
@@ -304,6 +304,29 @@ async function exercise(ctx,popup) {
   await until(async()=> (await text(b)).includes('Копия отличается'));
   assert((await text(b)).includes('В оригинале: Авиатор'));
   await until(async()=>(await text(b)).includes('В оригинале: 30 %'));
+  await clickCloudButton(b,'Следующее расхождение');
+  await until(async()=>(await text(b)).includes('Расхождения · 2 из 2'));
+  await popup.setViewportSize({width:400,height:600});
+  await popup.click('[data-tab=design]');
+  await popup.click('[data-mode=dark]');
+  await popup.click('[data-color=violet]');
+  await popup.waitForSelector('html[data-theme=dark][data-accent=violet]');
+  assert.equal(await b.evaluate(()=>document.documentElement.dataset.theme),undefined);
+  const cardTheme=()=>popup.evaluate(async origin=>{
+    const tab=(await chrome.tabs.query({})).find(t=>t.url?.startsWith(origin));
+    const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
+      const sample=document.createElement('div');
+      CloudTheme.apply(sample);
+      return {...sample.dataset};
+    }});
+    return result.result;
+  },originB);
+  await until(async()=>(await cardTheme()).accent==='violet');
+  assert.equal((await cardTheme()).theme,'dark');
+  await preview(popup,'appearance');
+  await preview(b,'compare-dark');
+  await popup.reload();
+  await popup.waitForSelector('html[data-theme=dark][data-accent=violet]');
   await b.locator('[name=markup]').fill('');
   await until(async()=> (await text(b)).includes('пусто'));
   await b.locator('[name=markup]').fill('25');
@@ -329,6 +352,19 @@ async function exercise(ctx,popup) {
   team.setDefaultTimeout(15000);
   team.on('dialog',d=>d.accept());
   await team.goto(popup.url().replace('popup.html','team.html')+'#site='+encodeURIComponent(originB));
+  await team.waitForSelector('html[data-theme=dark][data-accent=violet]');
+  await team.click('#themeButton');
+  for(const mode of ['glass','pastel','light','system']) {
+    await team.click(`[data-mode=${mode}]`);
+    await popup.waitForSelector(`html[data-theme=${mode}]`);
+  }
+  await team.click('[data-color=blue]');
+  await team.keyboard.press('Escape');
+  await popup.emulateMedia({colorScheme:'dark'});
+  await until(async()=>await popup.evaluate(()=>document.documentElement.style.colorScheme==='dark'));
+  await popup.emulateMedia({colorScheme:'light'});
+  await until(async()=>await popup.evaluate(()=>document.documentElement.style.colorScheme==='light'));
+  console.log('Live profile appearance, system theme, persistence and difference navigation passed');
   storagePage=team;
   async function login(name) {
     await team.fill('#email',name+'@example.com');
@@ -353,6 +389,12 @@ async function exercise(ctx,popup) {
   assert.equal(await team.locator('#sites article').first().getAttribute('data-origin'),originB);
   assert.equal(await site(originB).locator('.role').textContent(),'Копии');
   assert.equal(await site(originB).locator('.badge').textContent(),'Только чтение');
+  await team.selectOption('#siteFilter','copy');
+  assert(await site(originA).isHidden());
+  assert(await site(originB).isVisible());
+  await team.fill('#findSite','absent.example');
+  assert(await team.isVisible('#noSites'));
+  await team.click('#resetSites');
   await site(originA).locator('.edit').click();
   await site(originA).locator('.toggle').click();
   await until(async()=>!!(await store(originA)).team?.write);
@@ -370,6 +412,13 @@ async function exercise(ctx,popup) {
   assert.match(await popup.textContent('#description'),/Копии/);
   assert.match(await popup.textContent('#connection'),/Только чтение/);
   assert.match(await popup.textContent('#rows'),/у команды пока нет записей/i);
+  await popup.click('#vendors');
+  assert(await popup.isVisible('#rows'));
+  await popup.fill('#find','нет поставщика');
+  assert(await popup.isVisible('#noResults'));
+  await popup.click('#showChanges');
+  assert(await popup.isVisible('#transfers'));
+  await popup.click('[data-tab=main]');
   if(process.env.OBL_PREVIEW) {
     await popup.setViewportSize({width:400,height:600});
     await popup.screenshot({path:path.join(process.env.OBL_PREVIEW,'popup.png'),fullPage:true});
@@ -540,6 +589,7 @@ async function exercise(ctx,popup) {
     await showPopup(card.url());
     assert.match(await popup.textContent('#state'),/Город ещё не подключён/);
     if(city===cityA) await preview(popup,'city');
+    await popup.click('#adjust');
     await Promise.all([popup.waitForEvent('load',{timeout:15000}),popup.click('#enableCities',{timeout:12000})]);
     await until(async()=>!!(await store(root)).subdomains);
     await until(async()=> (await text(card)).includes('Облачко'));
@@ -577,7 +627,7 @@ async function exercise(ctx,popup) {
   await card.reload();
   assert(!(await text(card)).includes('Облачко'));
   await showPopup(b.url());
-  await popup.click('#cityTitle');
+  await popup.click('[data-tab=sitePanel]');
   await Promise.all([popup.waitForEvent('load',{timeout:15000}),popup.click('#enableCities')]);
   await until(async()=>!!(await store(originB)).subdomains);
   await until(async()=> (await text(card)).includes('Облачко'));
@@ -648,7 +698,8 @@ async function exercise(ctx,popup) {
     chrome.tabs.query=async()=>[{url:origin+'/form'}];
     try {await init();} finally {chrome.tabs.query=query;}
   },originB);
-  await popup.locator('#settings summary').click();
+  await popup.bringToFront();
+  await popup.click('[data-tab=sitePanel]');
   assert(await popup.locator(`#sources input[value="${originA}"]`).isChecked());
   await popup.locator(`#sources input[value="${originC}"]`).check({timeout:3000});
   await popup.click('#applySources');

@@ -1,5 +1,24 @@
 const $=id=>document.getElementById(id);
 CloudHoliday.watch(document.querySelector('.mascot'));
+$('themeButton').onclick=()=>$('appearance').showModal();
+function filterSites() {
+  const search=$('findSite').value.trim().toLowerCase();
+  const role=$('siteFilter').value;
+  const sites=$('sites').children;
+  let visible=0;
+  for(const site of sites) {
+    site.hidden=!site.dataset.origin.toLowerCase().includes(search) || (!!role && site.dataset.role!==role);
+    if(!site.hidden) visible++;
+  }
+  $('siteCount').textContent=visible===sites.length?visible:`${visible} из ${sites.length}`;
+  $('noSites').hidden=!sites.length || !!visible;
+}
+$('findSite').oninput=$('siteFilter').onchange=filterSites;
+$('resetSites').onclick=()=>{
+  $('findSite').value=$('siteFilter').value='';
+  filterSites();
+  $('findSite').focus();
+};
 const target=new URLSearchParams(location.hash.slice(1)).get('site');
 const role=group=>group==='copy'?'Копии':'Оригиналы';
 const host=origin=>origin.startsWith('https://')?origin.slice(8):origin;
@@ -61,6 +80,7 @@ function card(origin,data,template,all) {
   const fallback=data.source?'copy':'original';
   const mode=!group?'local':write?'write':'read';
   article.dataset.origin=origin;
+  article.dataset.role=group||fallback;
   article.classList.toggle('copy',(group||fallback)==='copy');
   article.classList.toggle('current',active);
   el('h3').textContent=host(origin);
@@ -507,6 +527,7 @@ function draw(all) {
     $('message').oninput();
     $('type').value='problem';
     $('profile').open=false;
+    $('findSite').value=$('siteFilter').value='';
     $('list').replaceChildren();
     $('sites').replaceChildren();
     $('contribute').checked=true;
@@ -544,8 +565,7 @@ function draw(all) {
   const sites=Object.keys(all).filter(k=>k.startsWith('site:') && all[k]?.config).map(k=>k.slice(5));
   sites.sort((a,b)=>a===target?-1:b===target?1:a.localeCompare(b));
   $('empty').hidden=!!sites.length || !!available.length;
-  $('siteCount').textContent=sites.length;
-  $('siteCount').parentElement.hidden=!sites.length;
+  $('findSite').parentElement.hidden=!sites.length;
   $('privacy').hidden=!sites.some(origin=>all['site:'+origin]?.team?.write);
   const old=new Map([...$('sites').children].map(a=>[a.dataset.origin,a]));
   const cards=sites.map(origin=>{
@@ -558,6 +578,7 @@ function draw(all) {
     return next;
   });
   $('sites').replaceChildren(...cards);
+  filterSites();
 }
 async function render(){draw(await chrome.storage.local.get(null));}
 let refreshId=0;

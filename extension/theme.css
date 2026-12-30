@@ -1,0 +1,29 @@
+:root{--ink:#192944;--muted:#536581;--surface:white;--bg:#f3f6fc;--panel:white;--accent:#3159cc;--line:#dce4f1}
+body{background:radial-gradient(ellipse at 98% 0,var(--sky),transparent 55%),radial-gradient(ellipse at 4% 100%,var(--glow),transparent 60%),var(--bg);background-attachment:fixed;color:var(--ink)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input,progress{accent-color:var(--accent)}
+[data-appearance] fieldset{display:flex;flex-wrap:wrap;gap:10px 8px;min-width:0;margin:0;padding:0;border:0}
+[data-appearance] fieldset+fieldset{margin-top:20px}
+[data-appearance] legend{font-weight:650;font-size:15px;margin-bottom:10px;padding:0}
+[data-appearance] button{border:1px solid var(--line);border-radius:11px;padding:5px;background:var(--surface);color:var(--ink);font:600 12px "Segoe UI",sans-serif;min-height:0;cursor:pointer}
+[data-appearance] button:hover{border-color:var(--accent)}
+[data-appearance] button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);color:var(--accent);background:var(--soft)}
+[data-appearance] [data-mode]{width:calc((100% - 16px)/3);min-width:0;overflow-wrap:anywhere}
+[data-mode]:before{content:"";display:block;height:40px;border-radius:7px;margin-bottom:4px;background:
+  linear-gradient(var(--primary) 0 0) 10px 10px/26% 6px no-repeat,
+  linear-gradient(#95a6c590 0 0) 10px 22px/64% 4px no-repeat,var(--tile)}
+[data-mode=light]{--tile:#edf2fa}
+[data-mode=dark]{--tile:#1c2639}
+[data-mode=system]{--tile:linear-gradient(115deg,#edf2fa 50%,#1c2639 51%)}
+[data-mode=pastel]{--tile:linear-gradient(120deg,#fbddec,#ede8ff,#dcf8ef)}
+[data-mode=glass]{--tile:linear-gradient(120deg,#b3e4ff,#ffffff99,#d5b6fb),#a9cdff}
+[data-appearance] [data-color]{width:36px;height:36px;border-radius:50%;padding:3px}
+[data-color]:before{content:"";display:grid;place-items:center;height:100%;background:var(--sample);border-radius:50%;color:white;font-size:16px}
+[data-color][aria-pressed=true]:before{content:"✓"}
+[data-appearance] [role=alert]{color:var(--danger)}
+[data-appearance] [role=alert]:empty{display:none}
+@media(prefers-reduced-motion:no-preference){
+  button{transition:border-color .15s}
+  #workspace>div,dialog[open]{animation:arrive .16s ease-out}
+  @keyframes arrive{from{opacity:.85}}
+}

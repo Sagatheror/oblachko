@@ -385,6 +385,7 @@
         node('div',box,new URL(row.origin).host+' · '+new Date(row.at).toLocaleString('ru'),'note');
         for(const {field,item,done,match,id} of entries) {
           const part=node('details',box,null,'change');
+          if(info.copy && !done && !match) part.classList.add('pending');
           const status=!info.copy?'изменено':done?'✓ готово':match?'✓ совпадает':
             field in info.values?'перенести':'поле не найдено';
           node('summary',part,C.labels[field]+' · '+status);

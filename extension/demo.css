@@ -1,36 +1,35 @@
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 85% 4%,#daf3ed,transparent 58%),#f3f6fa;color:#192f47;font:16px/1.5 "Segoe UI",sans-serif}
+body{margin:0;min-height:100vh;font:16px/1.5 "Segoe UI",sans-serif}
 main{width:min(565px,94%);margin-left:clamp(3%,calc(50vw - 410px),25%);padding:5vh 0}
 header{display:flex;align-items:center;font-size:21px;font-weight:650;gap:12px}
-header span{width:42px;border-radius:14px;line-height:42px;text-align:center;background:#12675f;color:white;font-size:25px}
-small{font-size:13px;font-weight:500;margin-left:auto;color:#12675f}
+header span{width:42px;border-radius:14px;line-height:42px;text-align:center;background:var(--primary);color:white;font-size:25px}
+small{font-size:13px;font-weight:500;margin-left:auto;color:var(--accent)}
 h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1px;margin:26px 0 0}
-p{color:#53687d;font-size:15px;margin:7px 0 18px}
-section{padding:24px;border:1px solid #dfe9eb;border-radius:24px;background:white;box-shadow:0 12px 40px #0e334411;margin-bottom:16px}
+p{color:var(--muted);font-size:15px;margin:7px 0 18px}
+section{padding:24px;border:1px solid var(--line);border-radius:24px;background:var(--panel);backdrop-filter:var(--blur);box-shadow:0 12px 40px var(--shadow);margin-bottom:16px}
 label{display:grid;grid-template-columns:34% 1fr;align-items:center;margin:14px 0;font-weight:500}
-input,select{min-width:0;font:inherit;border:1px solid #c9d6dd;border-radius:10px;padding:10px 12px;background:white;color:#192f47}
-input:focus,select:focus{outline:2px solid #259b88}
-button{cursor:pointer;font:600 14px "Segoe UI";color:#466075;background:transparent;padding:12px;border:0;border-radius:10px}
-button:hover{background:#edf5f5}
+input,select{min-width:0;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface);color:var(--ink)}
+button{cursor:pointer;font:600 14px "Segoe UI";color:var(--muted);background:transparent;padding:12px;border:0;border-radius:10px}
+button:hover{background:var(--soft)}
 nav,footer{display:flex;gap:5px}
-nav{background:#eff4f7;border-radius:14px;padding:4px;flex-wrap:wrap}
+nav{background:var(--soft);border-radius:14px;padding:4px;flex-wrap:wrap}
 nav button{flex:1}
-button[aria-pressed=true]{background:white;box-shadow:0 2px 6px #14324a18;color:#135f57}
-aside{font-size:15px;background:#eff9f6;color:#255a56;padding:16px;margin:18px 0;border-radius:13px}
+button[aria-pressed=true]{background:var(--surface);box-shadow:0 2px 6px var(--shadow);color:var(--accent)}
+aside{font-size:15px;background:var(--soft);color:var(--ink);padding:16px;margin:18px 0;border-radius:13px}
 footer{margin-top:22px;gap:10px}
-#save{background:#12675f;color:white;padding:13px 22px}
+#save{background:var(--primary);color:white;padding:13px 22px}
 #status{margin:12px 0 0;font-size:13px}
 @media(max-width:900px){main{padding-bottom:330px}}
 [hidden]{display:none!important}
 #guide,#finish{margin-bottom:14px;padding:18px 22px}
 #guide h2,#finish h2{margin:8px 0 0;font-size:21px;line-height:1.25}
-.progress{display:flex;align-items:center;gap:12px;color:#12675f;font-size:14px}
-progress{accent-color:#14766c;flex:1;min-width:0;height:12px}
-#next,#connect{background:#12675f;color:white;margin-left:auto}
-#feedback{font-size:14px;font-weight:600;color:#9a450d;margin:7px 0 0}
+.progress{display:flex;align-items:center;gap:12px;color:var(--accent);font-size:14px}
+progress{flex:1;min-width:0;height:12px}
+#next,#connect{background:var(--primary);color:white;margin-left:auto}
+#feedback{font-size:14px;font-weight:600;color:var(--amber);margin:7px 0 0}
 #feedback:empty{display:none}
 #practice{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-#practice button{background:#e2f4ef;color:#12675f;padding:9px}
+#practice button{background:var(--soft);color:var(--accent);padding:9px}
 #guide:not([hidden])~section nav,#guide:not([hidden])~section aside,#guide:not([hidden])~section #reset{display:none}
 body:has(#guide:not([hidden])) main{padding-top:18px}
 body:has(#guide:not([hidden])) h1{font-size:27px;margin-top:12px}
